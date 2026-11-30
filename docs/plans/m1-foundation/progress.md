@@ -27,6 +27,17 @@
 - [ ] Quality gate (`/finalize`)
 - [ ] Acceptance gate (`test-runner`)
 
+## R1-review (security-expert, политика маршрутов)
+Вердикт: ESCALATE (BLOCK/MAJOR в таблице нет; открыты 3 вопроса политики владельцу). Правок в `legacy-route-policy.json` не внесено: механических несоответствий AC-31a/§5 не найдено (local_admin-набор = AC-31a; admin-POST все со step-up; лимиты тел: 2 МиБ, bootanim/upload 24 МиБ, apps/install 160 МиБ body_file).
+- misc/status: read корректно (нативный токен имеет `read`); AC-31a перечисляет его в local_admin избыточно — поправить текст спецификации в T-15.
+- spotify/callback: `finish` проверяет `state`; в M3 маршрут должен быть исключением из auth только при одноразовом `state`, выданном login (control).
+- assistant/trigger: T-3 `required_scope` = `control` ИЛИ `spotter` (в JSON это только в `note`).
+- remote/pair|forget: оставить `control` (рекомендация), дописать в §5.
+- bootanim/preview: исключение из step-up не нужно (закрытый явный список §5), остаётся admin+step-up.
+- Низкий риск: bootanim/upload читается в память (24 МиБ) до step-up (AC-10 шаг 2) — при желании сделать body_file.
+- Открыто владельцу: system/dns и system/wifi_adb для нативного токена (см. отчёт ревью); решение блокирует M2a, не T-3.
+- Ограничение сессии: у ревьюера не было Bash — генератор/тесты/коммит не запускались.
+
 ## Pre-existing test failures (tracked, из M0)
 - `alsa_card_discovery_test` — ASan global-buffer-overflow в самом тесте (`daemon/tests/alsa_card_discovery_test.cpp:90`).
 - `timezone_db_test` — нет tz-базы в хост-окружении (`daemon/tests/timezone_db_test.cpp:7`).
