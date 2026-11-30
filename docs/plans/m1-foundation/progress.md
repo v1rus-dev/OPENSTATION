@@ -7,7 +7,7 @@
 Порядок (строго последовательный, один агент за раз): T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 → T-10 → T-11 → T-12a → T-12b → T-13 → T-14 → T-15. Запуски: R1 (T-1, T-2) · R1-review (security-expert, политика) · R2 (T-3, T-4) · R3 (T-5…T-7) · R4 (T-8a, T-8b) · R5 (T-9, T-10) · R6 (T-11, T-12a) · R7 (T-12b, T-13) · R8 (T-14, T-15).
 
 - [x] T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
-- [ ] R1-review — ревью `legacy-route-policy.json` (security-expert)
+- [x] R1-review — ревью `legacy-route-policy.json` (security-expert); решения владельца применены (см. ниже)
 - [x] T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
 - [ ] T-3 — Ядро роутера, middleware, порты, предикаты (host-only)
 - [ ] T-4 — `HttpWsServer`: `IRequestRouter`, три фазы, тестовые счётчики
@@ -37,6 +37,12 @@
 - Низкий риск: bootanim/upload читается в память (24 МиБ) до step-up (AC-10 шаг 2) — при желании сделать body_file.
 - Открыто владельцу: system/dns и system/wifi_adb для нативного токена (см. отчёт ревью); решение блокирует M2a, не T-3.
 - Ограничение сессии: у ревьюера не было Bash — генератор/тесты/коммит не запускались.
+
+### Решения владельца по R1-review (2026-11-30, применены в коммите `feat(api): M1 scope policy — owner decisions R1-review`)
+- `POST system/dns`: нативному токену лаунчера разрешено, local_admin БЕЗ step-up (`local_token: allowed`, `local_admin: true`; `step_up: yes` для остальных токенов).
+- `POST system/wifi_adb`: нативному токену лаунчера разрешено, но ВСЕГДА со step-up на станции, как `agent_mode` (`local_token: step-up`, `local_admin: true`).
+- ОТКЛОНЕНИЕ от AC-31a (список local_admin дополнен `system/dns` и `system/wifi_adb`): пойдёт в Change log спецификации в T-15 вместе с остальными пунктами R1-review: `misc/status` в тексте AC-31a (read, не local_admin), `remote/pair|forget` в §5 (scope `control`), `spotify/callback` — одноразовый `state`, выданный login, к M3.
+- `assistant/trigger`: `required_scope` = `control` ИЛИ `spotter` — машиночитаемо делается в T-3.
 
 ## Pre-existing test failures (tracked, из M0)
 - `alsa_card_discovery_test` — ASan global-buffer-overflow в самом тесте (`daemon/tests/alsa_card_discovery_test.cpp:90`).

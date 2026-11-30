@@ -445,13 +445,13 @@
  "post_system_dns": {
   "scope": "admin",
   "step_up": "yes",
-  "local_token": "403",
+  "local_token": "allowed",
   "web_token": "403-with-message",
   "web_message": "Настройки → Система",
-  "local_admin": false,
+  "local_admin": true,
   "body_limit": 2097152,
   "body_file": false,
-  "note": "launcher calls it (callers) but AC-31a local_admin list omits it: native token gets 403 until M2a decides"
+  "note": "owner decision 2026-11-30 (R1-review): native launcher token allowed, local_admin WITHOUT step-up; other tokens keep step-up; deviation from AC-31a (spec Change log in T-15)"
  },
  "get_system_wifi_adb": {
   "scope": "read",
@@ -465,13 +465,13 @@
  "post_system_wifi_adb": {
   "scope": "admin",
   "step_up": "yes",
-  "local_token": "403",
+  "local_token": "step-up",
   "web_token": "403-with-message",
   "web_message": "Настройки → Система",
-  "local_admin": false,
+  "local_admin": true,
   "body_limit": 2097152,
   "body_file": false,
-  "note": "launcher at HEAD (after a78d326) also calls it to switch ADB TCP off; native token gets 403 per AC-31a until M2a decides"
+  "note": "owner decision 2026-11-30 (R1-review): native launcher token allowed but ALWAYS with step-up on the station (like agent_mode); deviation from AC-31a (spec Change log in T-15)"
  },
  "post_system_restart_daemon": {
   "scope": "admin",

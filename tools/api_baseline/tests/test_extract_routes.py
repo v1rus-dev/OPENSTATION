@@ -169,6 +169,13 @@ class LegacyRoutesTableTest(unittest.TestCase):
                 self.assertTrue(e["scope"] == "admin" or e["scope"].startswith("predicate:"), rid)
                 self.assertNotEqual("403", e["local_token"], rid)
 
+    def test_owner_decisions_r1_review(self):
+        # Owner decisions 2026-11-30: dns -> native token allowed, local_admin without step-up (local_token allowed);
+        # wifi_adb -> native token allowed but always with step-up (local_token step-up). Both keep step_up=yes for other tokens.
+        dns, adb = self.policy["post_system_dns"], self.policy["post_system_wifi_adb"]
+        self.assertEqual(("admin", "yes", "allowed", True), (dns["scope"], dns["step_up"], dns["local_token"], dns["local_admin"]))
+        self.assertEqual(("admin", "yes", "step-up", True), (adb["scope"], adb["step_up"], adb["local_token"], adb["local_admin"]))
+
     def test_rev_reads_git_not_working_tree(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
