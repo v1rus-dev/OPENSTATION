@@ -8,6 +8,7 @@
 #include "api/legacy/status_config_deps.hpp"
 #include "api/legacy/setup_system_deps.hpp"
 #include "api/legacy/ota_apps_plugins_deps.hpp"
+#include "api/legacy/device_misc_deps.hpp"
 #include "api/legacy_chain.hpp"
 #include "api/middleware/audit.hpp"
 #include "api/middleware/auth.hpp"
@@ -4222,15 +4223,6 @@ fi
             auto h_post_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
                 return media_receivers.handle_post(req, {});
             };
-            auto h_post_led_calibrate = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                int mode = -2;
-                if (json::Parser::parse(req.body, v) && v.get("mode")) {
-                    mode = v.get("mode")->as_int(-2);
-                }
-                leds.trigger_calibration(mode, 4500);
-                return HttpResponse::json("{\"ok\":true}");
-            };
             auto h_post_bluetooth_toggle = [&](const HttpRequest& req) -> HttpResponse {
                 toggle_bluetooth_mode();
                 json::Value resp = json::Value::make_obj();
@@ -4290,13 +4282,6 @@ fi
                 }
                 return HttpResponse::json("{\"ok\":true}");
             };
-            auto h_post_leds_recover = [&](const HttpRequest& req) -> HttpResponse {
-                leds.force_recover_screen();
-                json::Value resp = json::Value::make_obj();
-                resp["ok"] = json::Value::make_bool(true);
-                resp["recoveries"] = json::Value::make_int(leds.screen_recoveries());
-                return HttpResponse::json(resp.dump(-1));
-            };
             auto h_get_bluetooth_status = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value bt = json::Value::make_obj();
                 bt["ok"] = json::Value::make_bool(true);
@@ -4307,90 +4292,6 @@ fi
                 );
                 bt["deviceName"] = json::Value::make_str("OpenStation Max");
                 return HttpResponse::json(bt.dump(-1));
-            };
-            auto h_get_misc_status = [&](const HttpRequest& req) -> HttpResponse {
-                refresh_misc_repair_status(/*allow_power_up=*/false);
-                auto up_s = std::chrono::duration_cast<std::chrono::seconds>(
-                                std::chrono::steady_clock::now() - start_tp)
-                                .count();
-                return HttpResponse::json(build_misc_repair_json(up_s).dump(-1));
-            };
-            auto h_post_misc_dismiss = [&](const HttpRequest& req) -> HttpResponse {
-                {
-                    std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
-                    g_misc_repair_state.dismissed = true;
-                }
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_misc_flash = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
-                    return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
-                }
-                const bool confirmed = v.get("confirm") && v.get("confirm")->as_bool(false);
-                if (!confirmed) {
-                    return HttpResponse::json("{\"ok\":false,\"error\":\"explicit user confirmation required\"}", 400);
-                }
-                std::string rev = v.get("revision") && v.get("revision")->is_str()
-                    ? v.get("revision")->as_str() : "";
-                auto target = openstation::hw::parse_misc_revision(rev);
-                if (target == openstation::hw::MiscTarget::None) {
-                    return HttpResponse::json("{\"ok\":false,\"error\":\"unknown hardware revision (use 0008_00052 or 00053)\"}", 400);
-                }
-                {
-                    std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
-                    if (g_misc_repair_state.flashing) {
-                        return HttpResponse::json("{\"ok\":false,\"error\":\"misc flash already in progress\"}", 409);
-                    }
-                    g_misc_repair_state.flashing = true;
-                    g_misc_repair_state.flash_status = "flashing";
-                    g_misc_repair_state.flash_error.clear();
-                }
-                auto rep = openstation::hw::flash_verified_misc_target(
-                    target,
-                    openstation::hw::MiscPaths{},
-                    /*allow_reboot=*/false);
-                if (rep.action == openstation::hw::MiscRepairAction::Failed || !rep.wrote_flash) {
-                    {
-                        std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
-                        g_misc_repair_state.flashing = false;
-                        g_misc_repair_state.flash_status = "failed";
-                        g_misc_repair_state.flash_error = rep.detail;
-                    }
-                    json::Value er = json::Value::make_obj();
-                    er["ok"] = json::Value::make_bool(false);
-                    er["error"] = json::Value::make_str(rep.detail.empty() ? "misc flash failed" : rep.detail);
-                    return HttpResponse::json(er.dump(-1), 500);
-                }
-                {
-                    std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
-                    g_misc_repair_state.report = rep;
-                    g_misc_repair_state.initialized = true;
-                    g_misc_repair_state.dismissed = true;
-                    g_misc_repair_state.flash_status = "flashed_rebooting";
-                    g_misc_repair_state.flash_error.clear();
-                }
-                LOGW("Hardware", "User-confirmed misc flash complete (%s -> %s); rebooting...",
-                     openstation::hw::revision_id_for_target(target).c_str(), rep.target_dt_id.c_str());
-                std::thread([]() {
-                    ::sync();
-                    std::this_thread::sleep_for(std::chrono::milliseconds(800));
-                    ::sync();
-                    const int rc = std::system("/system/bin/reboot >/dev/null 2>&1");
-                    if (rc != 0) {
-                        std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
-                        g_misc_repair_state.flashing = false;
-                        g_misc_repair_state.flash_status = "reboot_failed";
-                        g_misc_repair_state.flash_error = "Reboot command returned non-zero status";
-                    }
-                }).detach();
-                json::Value okr = json::Value::make_obj();
-                okr["ok"] = json::Value::make_bool(true);
-                okr["rebooting"] = json::Value::make_bool(true);
-                okr["revision"] = json::Value::make_str(openstation::hw::revision_id_for_target(target));
-                okr["targetDtId"] = json::Value::make_str(rep.target_dt_id);
-                okr["detail"] = json::Value::make_str(rep.detail);
-                return HttpResponse::json(okr.dump(-1));
             };
             auto h_post_audio_eq = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
@@ -4643,91 +4544,6 @@ fi
                 resp["agentMode"] = json::Value::make_bool(c.assistant.agent_mode);
                 return HttpResponse::json(resp.dump(-1));
             };
-            auto h_post_leds_task_icon = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                std::string icon = v.get("icon") ? v.get("icon")->as_str("star") : "star";
-                std::string col = v.get("color") ? v.get("color")->as_str() : "";
-                std::string pixels = v.get("pixels") ? v.get("pixels")->as_str() : "";
-                int dur = v.get("durationMs") ? std::clamp(v.get("durationMs")->as_int(5500), 1200, 15000) : 5500;
-                uint8_t r = 0, g = 220, b = 255;
-                if (icon == "youtube") { r = 255; g = 42; b = 42; }
-                else if (icon == "music") { r = 255; g = 200; b = 48; }
-                else if (icon == "telegram") { r = 38; g = 178; b = 255; }
-                else if (icon == "terminal") { r = 72; g = 240; b = 165; }
-                if (!col.empty()) parse_hex_rgb(col, r, g, b);
-                leds.trigger_task_icon(icon, r, g, b, dur, pixels);
-                json::Value resp = json::Value::make_obj();
-                resp["ok"] = json::Value::make_bool(true);
-                resp["icon"] = json::Value::make_str(icon);
-                return HttpResponse::json(resp.dump(-1));
-            };
-            auto h_get_bootanim_status = [&](const HttpRequest& req) -> HttpResponse {
-                return HttpResponse::json(ota.get_bootanim_status_json().dump(-1));
-            };
-            auto h_post_bootanim_upload = [&](const HttpRequest& req) -> HttpResponse {
-                BootAnimOpResult r = ota.apply_uploaded_bootanimation(req.body.data(), req.body.size());
-                if (r.ok) {
-                    DaemonConfig c;
-                    {
-                        std::lock_guard<std::mutex> lk(cfg_mu);
-                        cfg.ota.sync_bootanimation = false;
-                        c = cfg;
-                    }
-                    ota.update_config(c.ota);
-                    save_cfg(c);
-                }
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(r.ok);
-                out["message"] = json::Value::make_str(r.message);
-                out["bootanim"] = ota.get_bootanim_status_json();
-                return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            };
-            auto h_post_bootanim_restore = [&](const HttpRequest& req) -> HttpResponse {
-                BootAnimOpResult r = ota.restore_stock_bootanimation();
-                if (r.ok) {
-                    DaemonConfig c;
-                    {
-                        std::lock_guard<std::mutex> lk(cfg_mu);
-                        cfg.ota.sync_bootanimation = false;
-                        c = cfg;
-                    }
-                    ota.update_config(c.ota);
-                    save_cfg(c);
-                }
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(r.ok);
-                out["message"] = json::Value::make_str(r.message);
-                out["bootanim"] = ota.get_bootanim_status_json();
-                return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            };
-            auto h_post_bootanim_install_ota = [&](const HttpRequest& req) -> HttpResponse {
-                DaemonConfig c;
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    cfg.ota.sync_bootanimation = true;
-                    c = cfg;
-                }
-                ota.update_config(c.ota);
-                save_cfg(c);
-                BootAnimOpResult r = ota.install_openstation_bootanimation_sync();
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(r.ok);
-                out["message"] = json::Value::make_str(r.message);
-                out["bootanim"] = ota.get_bootanim_status_json();
-                out["ota"] = ota.get_status_json();
-                return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            };
-            auto h_post_bootanim_preview = [&](const HttpRequest& req) -> HttpResponse {
-                spawn_detached({
-                    "/system/bin/sh", "-c",
-                    "setprop service.bootanim.exit 0; setprop ctl.start bootanim; sleep 5; "
-                    "setprop service.bootanim.exit 1; sleep 1; setprop ctl.stop bootanim"
-                });
-                return HttpResponse::json("{\"ok\":true,\"message\":\"Предпросмотр заставки запущен на экране ТВ (5 сек)\"}");
-            };
             auto h_post_audio_volume = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
@@ -4794,19 +4610,6 @@ fi
                 } else {
                     leds.update_volume_osd_if_active(applied_pct);
                 }
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_screen_text = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.get("text") || !v.get("text")->is_str()) {
-                    return HttpResponse::json("{\"error\":\"missing text\"}", 400);
-                }
-                std::string txt = v.get("text")->as_str();
-                int dur = v.get("durationMs") ? v.get("durationMs")->as_int(4000) : 4000;
-                uint8_t r = static_cast<uint8_t>(std::clamp(v.get("r") ? v.get("r")->as_int(0) : 0, 0, 255));
-                uint8_t g = static_cast<uint8_t>(std::clamp(v.get("g") ? v.get("g")->as_int(220) : 220, 0, 255));
-                uint8_t b = static_cast<uint8_t>(std::clamp(v.get("b") ? v.get("b")->as_int(255) : 255, 0, 255));
-                leds.trigger_screen_text(txt, r, g, b, dur);
                 return HttpResponse::json("{\"ok\":true}");
             };
             auto h_post_music_state = [&](const HttpRequest& req) -> HttpResponse {
@@ -5227,6 +5030,8 @@ fi
     auto bind_route = [&](const char* route_id, std::function<HttpResponse(const HttpRequest&)> fn) {
         api_router.bind_handler(route_id, [fn = std::move(fn)](const HttpRequest& r, const api::AuthContext&) { return fn(r); });
     };
+    api::legacy::DeviceMiscDeps device_misc_deps{cfg, cfg_mu, leds, ota, save_cfg, start_tp};
+    api::legacy::register_device_misc_routes(api_router, device_misc_deps);
     api::legacy::OtaAppsPluginsDeps ota_apps_plugins_deps{apps_cache, apps_mu, cfg, cfg_mu, config_apply_mu, launch_market_activity, launch_music_activity, leds, list_apps_json_arr, ota, plugins, save_cfg};
     api::legacy::register_ota_apps_plugins_routes(api_router, ota_apps_plugins_deps);
     api::legacy::SetupSystemDeps setup_system_deps{adb_mgr, build_status_json, cfg, cfg_mu, config_apply_mu, dns_mu, http, is_startup_shown_flag, kPostOtaWizardPath, private_dns_host_cache, private_dns_mode_cache, refresh_private_dns_cache, save_cfg, trigger_startup_presentation};
@@ -5236,17 +5041,12 @@ fi
     bind_route("any_music_spotify_prefix", h_any_music_spotify_prefix);
     bind_route("get_music_receivers", h_get_music_receivers);
     bind_route("post_music_receivers", h_post_music_receivers);
-    bind_route("post_led_calibrate", h_post_led_calibrate);
     bind_route("post_bluetooth_toggle", h_post_bluetooth_toggle);
     bind_route("post_bluetooth_discoverable", h_post_bluetooth_discoverable);
     bind_route("post_bluetooth_disable", h_post_bluetooth_disable);
     bind_route("post_bluetooth_adapter_state", h_post_bluetooth_adapter_state);
     bind_route("post_bluetooth_device_event", h_post_bluetooth_device_event);
-    bind_route("post_leds_recover", h_post_leds_recover);
     bind_route("get_bluetooth_status", h_get_bluetooth_status);
-    bind_route("get_misc_status", h_get_misc_status);
-    bind_route("post_misc_dismiss", h_post_misc_dismiss);
-    bind_route("post_misc_flash", h_post_misc_flash);
     bind_route("post_audio_eq", h_post_audio_eq);
     bind_route("post_audio_route", h_post_audio_route);
     bind_route("post_audio_reload_eq", h_post_audio_reload_eq);
@@ -5261,15 +5061,8 @@ fi
     bind_route("post_assistant_update_announcement", h_post_assistant_update_announcement);
     bind_route("post_assistant_test", h_post_assistant_test);
     bind_route("post_assistant_agent_mode", h_post_assistant_agent_mode);
-    bind_route("post_leds_task_icon", h_post_leds_task_icon);
-    bind_route("get_bootanim_status", h_get_bootanim_status);
-    bind_route("post_bootanim_upload", h_post_bootanim_upload);
-    bind_route("post_bootanim_restore", h_post_bootanim_restore);
-    bind_route("post_bootanim_install_ota", h_post_bootanim_install_ota);
-    bind_route("post_bootanim_preview", h_post_bootanim_preview);
     bind_route("post_audio_volume", h_post_audio_volume);
     bind_route("post_audio_volume_state", h_post_audio_volume_state);
-    bind_route("post_screen_text", h_post_screen_text);
     bind_route("post_music_state", h_post_music_state);
     bind_route("post_music_command", h_post_music_command);
     bind_route("post_remote_key", h_post_remote_key);
