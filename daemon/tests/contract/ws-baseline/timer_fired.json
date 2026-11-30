@@ -1,0 +1,10 @@
+{
+ "count": 1,
+ "sample": {
+  "id": "<volatile>",
+  "label": "ws-capture",
+  "totalSec": 2,
+  "type": "timer_fired"
+ },
+ "type": "timer_fired"
+}

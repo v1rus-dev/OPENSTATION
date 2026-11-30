@@ -11,6 +11,7 @@
 > - Learnings задачи — одной строкой в `progress.md`.
 
 ## T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
+- status: done (R1; ревью политики — R1-review)
 - after: none
 - files:
   - `docs/api/legacy-route-policy.json` (new)
@@ -30,6 +31,7 @@
   - (prereq спецификации «legacy-routes.md»; AC-9, AC-12, AC-13; данные для AC-29/31a M2a)
 
 ## T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
+- status: done (R1)
 - after: T-1
 - files:
   - `tools/api_baseline/ws_capture.py` (new), `tools/api_baseline/tests/test_ws_normalize.py` (new)

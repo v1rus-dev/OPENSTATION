@@ -1,0 +1,10 @@
+{
+ "count": 1,
+ "sample": {
+  "id": 1,
+  "label": "ws-capture",
+  "time": "<volatile>",
+  "type": "alarm_fired"
+ },
+ "type": "alarm_fired"
+}

@@ -1,0 +1,15 @@
+{
+ "count": 1,
+ "sample": {
+  "kind": "error",
+  "lastError": "Gemini API ключ не задан",
+  "lastModel": "",
+  "lastUser": "",
+  "liveModel": "",
+  "liveUser": "",
+  "state": "error",
+  "text": "Gemini API ключ не задан",
+  "type": "assistant_event"
+ },
+ "type": "assistant_event"
+}

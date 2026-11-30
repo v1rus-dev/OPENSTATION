@@ -1,0 +1,25 @@
+{
+ "count": 1,
+ "sample": {
+  "data": {
+   "city": "<volatile>",
+   "condition": "<volatile>",
+   "conditionCode": "<volatile>",
+   "country": "<volatile>",
+   "current": "<volatile>",
+   "feelsLikeC": "<volatile>",
+   "feelsLikeNum": "<volatile>",
+   "forecast": "<volatile>",
+   "humidityPct": "<volatile>",
+   "ok": "<volatile>",
+   "provider": "<volatile>",
+   "stationLocation": "<volatile>",
+   "tempC": "<volatile>",
+   "tempNum": "<volatile>",
+   "updatedEpoch": "<volatile>",
+   "windMs": "<volatile>"
+  },
+  "type": "weather_event"
+ },
+ "type": "weather_event"
+}

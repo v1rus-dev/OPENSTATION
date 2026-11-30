@@ -1,0 +1,59 @@
+{
+ "count": 2,
+ "sample": {
+  "data": {
+   "autoCheck": true,
+   "branch": "main",
+   "busy": true,
+   "changedComponents": "<volatile>",
+   "changelog": "<volatile>",
+   "components": {
+    "bootanimation": {
+     "changed": "<volatile>",
+     "enabled": true,
+     "fileName": "bootanimation.zip",
+     "localSha8": "<volatile>",
+     "remoteSha8": "<volatile>",
+     "size": "<volatile>"
+    },
+    "daemon": {
+     "changed": "<volatile>",
+     "fileName": "openstationd",
+     "localSha8": "<volatile>",
+     "remoteSha8": "<volatile>",
+     "size": "<volatile>"
+    },
+    "ime": {
+     "changed": "<volatile>",
+     "fileName": "OpenStationIME.apk",
+     "localSha8": "<volatile>",
+     "remoteSha8": "<volatile>",
+     "size": "<volatile>"
+    },
+    "launcher": {
+     "changed": "<volatile>",
+     "fileName": "OpenStationLauncher.apk",
+     "localSha8": "<volatile>",
+     "remoteSha8": "<volatile>",
+     "size": "<volatile>"
+    }
+   },
+   "error": "<volatile>",
+   "installedBuildTime": "",
+   "installedVersion": "1.6.48",
+   "lastCheckEpoch": "<volatile>",
+   "latestBuildTime": "<volatile>",
+   "latestVersion": "<volatile>",
+   "localDaemonSha8": "<volatile>",
+   "manifestUrl": "<volatile>",
+   "progressPct": 10,
+   "progressText": "<volatile>",
+   "repo": "v1rus-dev/OPENSTATION",
+   "repoTrusted": true,
+   "state": "<volatile>",
+   "updateAvailable": "<volatile>"
+  },
+  "type": "ota"
+ },
+ "type": "ota"
+}

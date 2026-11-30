@@ -1,0 +1,56 @@
+{
+ "_doc": "Informational snapshot of HEAD M0 (57b8588, daemon unchanged since) on AVD os28 (x86_64 emulator, NOT the device): median and spread of 5 runs. p95 over 200 sequential GET /api/status; VmRSS from /proc/<pid>/status; CPU% (100 = one core) over 60s with 0 and with 1 idle WebSocket client. Baseline of 'perf.py --compare' for M1 (AC-19).",
+ "runs": 5,
+ "cpu_window_s": 60,
+ "pid": 7015,
+ "metrics": {
+  "p95_status_ms": {
+   "median": 1.038,
+   "min": 0.956,
+   "max": 1.127,
+   "runs": [
+    1.078,
+    1.127,
+    1.038,
+    0.956,
+    0.964
+   ]
+  },
+  "vmrss_kb": {
+   "median": 12332,
+   "min": 12320,
+   "max": 12348,
+   "runs": [
+    12320,
+    12332,
+    12348,
+    12320,
+    12348
+   ]
+  },
+  "cpu_pct_ws0": {
+   "median": 0.55,
+   "min": 0.55,
+   "max": 0.6,
+   "runs": [
+    0.55,
+    0.55,
+    0.55,
+    0.6,
+    0.55
+   ]
+  },
+  "cpu_pct_ws1": {
+   "median": 0.8,
+   "min": 0.77,
+   "max": 0.87,
+   "runs": [
+    0.87,
+    0.77,
+    0.8,
+    0.8,
+    0.77
+   ]
+  }
+ }
+}

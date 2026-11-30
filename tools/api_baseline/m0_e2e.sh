@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # M0 emulator e2e (T-13): checks the network-lockdown acceptance criteria (AC-1..AC-8) on an AVD.
 #
-#   tools/api_baseline/m0_e2e.sh --daemon <x86_64 SIM openstationd> [--skip-perf] [--perf-runs N] [--perf-cpu-secs S]
+#   tools/api_baseline/m0_e2e.sh --daemon <x86_64 SIM openstationd> [--expect-anon 0|1] [--skip-perf] [--perf-runs N] [--perf-cpu-secs S]
+#
+# --expect-anon N: the build flags must report ANON:N / ALLOW_ANON_LOOPBACK=N (default 0; M1 dev builds use 1).
 #
 # Needs: one running emulator (adb, root, ro.kernel.qemu=1), python3, curl, strings, git, and the Android NDK
 # (ANDROID_NDK_HOME, or $ANDROID_HOME/ndk/*) for the tiny mDNS listener the script builds itself.
@@ -18,17 +20,20 @@ set -u
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 DAEMON_BIN=""
 SKIP_PERF=0
+EXPECT_ANON=0
 PERF_RUNS=1
 PERF_CPU_SECS=20
 while [ $# -gt 0 ]; do
     case "$1" in
         --daemon) DAEMON_BIN="$2"; shift 2 ;;
+        --expect-anon) EXPECT_ANON="$2"; shift 2 ;;
         --skip-perf) SKIP_PERF=1; shift ;;
         --perf-runs) PERF_RUNS="$2"; shift 2 ;;
         --perf-cpu-secs) PERF_CPU_SECS="$2"; shift 2 ;;
         *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
 done
+case "$EXPECT_ANON" in 0|1) ;; *) echo "--expect-anon takes 0 or 1" >&2; exit 2 ;; esac
 [ -f "$DAEMON_BIN" ] || { echo "usage: $0 --daemon <openstationd x86_64 SIM binary>" >&2; exit 2; }
 
 D=/data/local/openstation
@@ -93,9 +98,9 @@ CLI="$D/openstationd"
 # ---------------------------------------------------------------- 1. build flags, tools, setup-JSON (AC-2, AC-1 p.4)
 echo "== 1. build flags / tools / setup-JSON"
 FLAGS="$(sh_ "$CLI --list-build-flags")"
-echo "$FLAGS" | grep -q '^OPENSTATION_BUILD_FLAGS=SIM:1;SHELL:0;ANON:0;SAS:[0-9]*$' && ok "--list-build-flags marker (SIM:1 emulator build, SHELL:0, ANON:0)" || bad "--list-build-flags marker" "$FLAGS"
-echo "$FLAGS" | grep -qx 'DEV_AGENT_SHELL=0' && echo "$FLAGS" | grep -qx 'ALLOW_ANON_LOOPBACK=0' && ok "--list-build-flags: DEV_AGENT_SHELL=0, ALLOW_ANON_LOOPBACK=0" || bad "--list-build-flags values" "$FLAGS"
-strings "$DAEMON_BIN" | grep -q 'OPENSTATION_BUILD_FLAGS=SIM:[01];SHELL:0;ANON:0;SAS:[0-9]*' && ok "strings: build flags marker with SHELL:0;ANON:0" || bad "strings: build flags marker"
+echo "$FLAGS" | grep -q '^OPENSTATION_BUILD_FLAGS=SIM:1;SHELL:0;ANON:'"$EXPECT_ANON"';SAS:[0-9]*$' && ok "--list-build-flags marker (SIM:1 emulator build, SHELL:0, ANON:$EXPECT_ANON)" || bad "--list-build-flags marker" "$FLAGS"
+echo "$FLAGS" | grep -qx 'DEV_AGENT_SHELL=0' && echo "$FLAGS" | grep -qx "ALLOW_ANON_LOOPBACK=$EXPECT_ANON" && ok "--list-build-flags: DEV_AGENT_SHELL=0, ALLOW_ANON_LOOPBACK=$EXPECT_ANON" || bad "--list-build-flags values" "$FLAGS"
+strings "$DAEMON_BIN" | grep -q "OPENSTATION_BUILD_FLAGS=SIM:[01];SHELL:0;ANON:$EXPECT_ANON;SAS:[0-9]*" && ok "strings: build flags marker with SHELL:0;ANON:$EXPECT_ANON" || bad "strings: build flags marker"
 TOOLS="$(sh_ "$CLI --list-tools")"
 echo "$TOOLS" | grep -qx 'shell_exec\|adb_exec' && bad "--list-tools has no shell_exec/adb_exec" "$TOOLS" || ok "--list-tools has no shell_exec/adb_exec ($(echo "$TOOLS" | wc -l) tools)"
 # Forbidden strings in the release binary (shell_exec etc.) are a T-14 release check, not part of this e2e.

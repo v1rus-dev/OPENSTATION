@@ -8,7 +8,7 @@
 
 - [x] T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
 - [ ] R1-review — ревью `legacy-route-policy.json` (security-expert)
-- [ ] T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
+- [x] T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
 - [ ] T-3 — Ядро роутера, middleware, порты, предикаты (host-only)
 - [ ] T-4 — `HttpWsServer`: `IRequestRouter`, три фазы, тестовые счётчики
 - [ ] T-5 — Переходный роутер в `main.cpp`
@@ -55,3 +55,4 @@
 ## Learnings
 <!-- Одна строка на завершённую задачу: неожиданности, решения, принятые в ходе реализации. -->
 - T-1: `extract_routes.py` читает и маршруты, и callers через `git show`/`ls-tree` по `a78d326` (иначе таблица плывёт: после M0 лаунчер уже вызывает `wifi_adb`, а в таблице `web`); `local_token` расширен значением `predicate:<имя>` (config, ota/check — смешанное поведение по ключам/полям); спорные места политики — в поле `note` записи (misc/status read vs local_admin, system/dns, wifi_adb, spotify callback, trigger/spotter) — вынесены на R1-review.
+- T-2: baseline снят на демоне HEAD M0 (`git diff 57b8588 -- daemon/src` пуст, x86_64 SIM, `ANON:0`) после `m0_e2e.sh --skip-perf` (68 PASS, без `--expect-anon`). WS: захвачены `telemetry`, `log`, `weather_event`, `timer_fired`, `alarm_fired`, `ota`, `assistant_event` (по `kind`: `state`, `error`); `binary_audio` (PCM, opcode 0x02) — `untriggerable` в эмуляторе (нет микрофона), для него T-12a пишет host-golden. Два захвата подряд — 0 расхождений. Telemetry в AVD: min интервал ~190 мс (тик 200 мс), raw-идентичных сообщений 0 (кольцо/аудио меняются каждый тик), поэтому измеренный heartbeat = null; из кода: тик 200 мс, повтор после 5 одинаковых = 1000 мс (`main.cpp` цикл telemetry). Триггеры оставляют след (`assistant.lastError`): после `ws_capture.py` перед `replay` — рестарт демона в fresh-состояние (иначе 1 расхождение в `get_status`). perf HEAD M0 (5×60 с): p95 `/api/status` мед. 1.04 мс, RSS мед. 12332 КБ, CPU ws0 0.55 / ws1 0.80 % — инфо; `perf.py --compare` на нём проходит (5/5 на каждой метрике, прогон с `--cpu-secs 5`).

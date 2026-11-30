@@ -1,0 +1,17 @@
+{
+ "_doc": "Normalisation and coverage of the legacy /ws baseline (tools/api_baseline/ws_capture.py). `inherit`: the `data` payload is masked with the HTTP patterns (volatile + per_route) of normalize.json for the named route_id, prefixed with `data.`. `per_type`: extra patterns over the whole message (same path syntax as normalize.json). `expected_types`: every type must be captured or listed under `untriggerable` with the reason; T-12a writes a host golden test of the adapter for each untriggerable type.",
+ "inherit": {
+  "telemetry": "get_status",
+  "ota": "get_ota_status"
+ },
+ "per_type": {
+  "log": ["line"],
+  "weather_event": ["data.*"],
+  "timer_fired": ["id"],
+  "alarm_fired": ["time"]
+ },
+ "expected_types": ["telemetry", "log", "weather_event", "timer_fired", "alarm_fired", "ota", "assistant_event", "binary_audio"],
+ "untriggerable": {
+  "binary_audio": "binary PCM frames (opcode 0x02, AudioEngine ws sink) need microphone capture hardware; the AVD produced no frame after POST /api/audio/capture_toggle (capture is on by default) over a 4 s window"
+ }
+}

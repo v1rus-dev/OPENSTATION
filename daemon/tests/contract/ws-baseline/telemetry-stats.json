@@ -1,0 +1,9 @@
+{
+ "code_heartbeat_ms": 1000,
+ "code_tick_ms": 200,
+ "heartbeat_interval_ms": null,
+ "messages": 367,
+ "min_interval_ms": 187.9,
+ "normalized_unchanged_ratio": 0.978,
+ "raw_unchanged_ratio": 0.0
+}
