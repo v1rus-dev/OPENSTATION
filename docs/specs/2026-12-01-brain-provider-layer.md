@@ -2,8 +2,9 @@
 type: spec
 slug: brain-provider-layer
 date: 2026-12-01
-status: draft
-revision: 5 (исправления по проверке revision 4; ждёт ревью владельца)
+status: approved
+approved: 2026-12-01
+revision: 5 (исправления по проверке revision 4)
 platform: [android, cli]
 surfaces: [api, background-job, ui]
 risk_areas: [auth, pii, cost, audio, network]
@@ -500,6 +501,8 @@ Complexity: 9 / 10 (critical band: ключи, деньги и инструме�
 - [ ] Модели STT/TTS OpenRouter для ручной приёмки (кроме `openai/whisper-large-v3` из документации) — выбираются по `GET /models` во время приёмки. — *non-blocking.*
 
 ## Change log
+
+- 2026-12-01 — Спецификация утверждена владельцем (revision 5): ревью безопасности (2 BLOCK, 9 MAJOR) и повторная проверка закрыты.
 
 - 2026-12-01 — черновик (revision 0): карта текущего ассистента, внешняя правда, архитектура, AC-201…AC-226.
 - 2026-12-01 — revision 1, решения владельца: подтверждение опасных действий двойным нажатием (AC-220) и контракт риска умного дома (AC-229); запасной профиль с фразой `irina` (AC-218); счётчик расхода и дневной лимит-предупреждение (AC-228); `http://` только в домашней сети и исключение SSRF-guard для указанного владельцем link-local адреса (AC-221); голос станции `irina` для ответов с HW-предусловием (AC-227); офлайн-ASR только для команд; текстовый чат с переключателем озвучки (AC-230); приёмка на имитаторах + OpenRouter (§Manual acceptance, особенности OpenRouter в AC-206…AC-209, AC-217); раздел «UI requirements». Контракты платформенной спецификации, которые меняются: `secrets.json` (AC-6), SSRF-guard (AC-2), набор фраз (AC-51, версия 2) — запись в её Change log.
