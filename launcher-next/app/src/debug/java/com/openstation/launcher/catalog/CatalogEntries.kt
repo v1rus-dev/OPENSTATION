@@ -1,6 +1,7 @@
 package com.openstation.launcher.catalog
 
 import androidx.compose.runtime.Composable
+import com.openstation.launcher.design.PaperSignalTheme
 
 /** Запись каталога: [id] одновременно `testTag` корня записи и значение `--es entry <id>`. */
 class CatalogEntry(val id: String, val content: @Composable () -> Unit)
@@ -12,6 +13,10 @@ class CatalogEntry(val id: String, val content: @Composable () -> Unit)
 object CatalogEntries {
     val all: List<CatalogEntry> = buildList {
         add(CatalogEntry("l0-empty-screen") { CatalogEmptyScreen() })
+        add(CatalogEntry("l1-tokens-colors") { CatalogColors() })
+        add(CatalogEntry("l1-tokens-typography") { CatalogTypography() })
+        add(CatalogEntry("l1-tokens-numerals-on") { PaperSignalTheme(signalNumerals = true) { CatalogNumerals() } })
+        add(CatalogEntry("l1-tokens-numerals-off") { PaperSignalTheme(signalNumerals = false) { CatalogNumerals() } })
     }
 
     fun find(id: String?): CatalogEntry? = all.firstOrNull { it.id == id }

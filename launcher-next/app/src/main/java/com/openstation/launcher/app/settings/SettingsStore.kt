@@ -19,8 +19,9 @@ class SettingsStore(private val prefs: SharedPreferences) {
             prefs.edit().putInt(SettingsKeys.SCREENSAVER_IDLE_MINUTES, value).apply()
         }
 
+    /** «Signal · точечные цифры» (AC-107): по умолчанию включено, как в макетах. */
     var signalDigits: Boolean
-        get() = prefs.getBoolean(SettingsKeys.SIGNAL_DIGITS, false)
+        get() = prefs.getBoolean(SettingsKeys.SIGNAL_DIGITS, true)
         set(value) { prefs.edit().putBoolean(SettingsKeys.SIGNAL_DIGITS, value).apply() }
 
     /** Версия закрытого мастера; `null` — не закрывался. */

@@ -1,1 +1,5 @@
 l0-empty-screen
+l1-tokens-colors
+l1-tokens-typography
+l1-tokens-numerals-on
+l1-tokens-numerals-off

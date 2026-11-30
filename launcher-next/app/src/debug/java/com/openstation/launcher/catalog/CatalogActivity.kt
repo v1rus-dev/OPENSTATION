@@ -10,13 +10,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import com.openstation.launcher.app.settings.SettingsStore
+import com.openstation.launcher.design.PaperSignalTheme
 
 /** Отладочная Activity каталога (AC-106): `--es entry <id>` открывает одну запись. Не экспортируется, только debug. */
 class CatalogActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val entry = CatalogEntries.find(intent.getStringExtra(EXTRA_ENTRY)) ?: CatalogEntries.all.first()
-        setContent { CatalogHost(entry) }
+        setContent { PaperSignalTheme(SettingsStore.create(this).signalDigits) { CatalogHost(entry) } }
     }
 
     companion object {

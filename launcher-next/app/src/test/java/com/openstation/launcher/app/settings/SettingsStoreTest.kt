@@ -12,7 +12,7 @@ class SettingsStoreTest {
 
     @Test fun freshInstallDefaults() {
         assertEquals(5, store.screensaverIdleMinutes)
-        assertFalse(store.signalDigits)
+        assertTrue(store.signalDigits)
         assertNull(store.wizardDismissedVersion)
         assertTrue(store.hiddenApps.isEmpty())
         assertTrue(store.appOrder.isEmpty())
@@ -32,8 +32,8 @@ class SettingsStoreTest {
     }
 
     @Test fun signalDigitsIsPersisted() {
-        store.signalDigits = true
-        assertTrue(SettingsStore(prefs).signalDigits)
+        store.signalDigits = false
+        assertFalse(SettingsStore(prefs).signalDigits)
     }
 
     @Test fun wizardVersionSetAndCleared() {
