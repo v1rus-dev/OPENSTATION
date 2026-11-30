@@ -2,4 +2,8 @@ l0-empty-screen
 l1-tokens-colors
 l1-tokens-typography
 l1-tokens-numerals-on
+l1-focus-states
+l1-nav-home
+l1-nav-placeholder
+l1-nav-menu-layer
 l1-tokens-numerals-off

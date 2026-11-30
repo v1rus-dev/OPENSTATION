@@ -48,7 +48,8 @@ def start_args(entry, mode):
     if mode == "root":
         return am
     if mode == "run-as":
-        return ["run-as", PACKAGE] + am
+        # --user 0: без него am от uid приложения падает с INTERACT_ACROSS_USERS_FULL (проверено на Mi Box 4, Android 9).
+        return ["run-as", PACKAGE, "am", "start", "--user", "0"] + am[2:]
     raise ValueError("неизвестный режим " + mode)
 
 
@@ -63,7 +64,7 @@ def main(argv=None):
     p.add_argument("--serial", help="adb -s")
     p.add_argument("--mode", choices=["root", "run-as"], default="root")
     p.add_argument("--out", help="каталог PNG (по умолчанию docs/plans/tv-launcher-rewrite/shots/<phase>)")
-    p.add_argument("--settle", type=float, default=1.5, help="пауза после запуска, с")
+    p.add_argument("--settle", type=float, default=4.0, help="пауза после запуска, с")
     a = p.parse_args(argv)
     ids = phase_entries(parse_entries(ENTRIES.read_text(encoding="utf-8")), a.phase)
     if not ids:

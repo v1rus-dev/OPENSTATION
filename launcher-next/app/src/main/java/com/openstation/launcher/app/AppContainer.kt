@@ -1,6 +1,7 @@
 package com.openstation.launcher.app
 
 import android.content.Context
+import com.openstation.launcher.app.nav.ScreenStack
 import com.openstation.launcher.app.settings.SettingsStore
 
 /**
@@ -11,4 +12,7 @@ class AppContainer(context: Context) {
     private val appContext = context.applicationContext
 
     val settings: SettingsStore by lazy { SettingsStore.create(appContext) }
+
+    /** Стек экранов: один на Activity (смена конфигурации обрабатывается без пересоздания, configChanges). */
+    val screenStack = ScreenStack()
 }

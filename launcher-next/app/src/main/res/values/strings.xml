@@ -2,4 +2,19 @@
 <resources>
     <string name="app_name">OpenStation Launcher</string>
     <string name="assist_toast">Голосовой ассистент</string>
+    <string name="screen_home">OpenStation</string>
+    <string name="screen_apps">Приложения</string>
+    <string name="screen_music">Музыка</string>
+    <string name="screen_timers">Таймеры</string>
+    <string name="screen_settings">Настройки</string>
+    <string name="screen_yandex_music">Яндекс Музыка</string>
+    <string name="screen_remote_setup">Настройка пульта</string>
+    <string name="placeholder_soon">Появится позже</string>
+    <string name="action_back">Назад</string>
+    <string name="menu_title">Меню</string>
+    <string name="menu_close">Закрыть</string>
+    <string name="state_loading">Загрузка…</string>
+    <string name="state_empty">Здесь пока ничего нет</string>
+    <string name="state_error">Не удалось загрузить</string>
+    <string name="action_retry">Повторить</string>
 </resources>

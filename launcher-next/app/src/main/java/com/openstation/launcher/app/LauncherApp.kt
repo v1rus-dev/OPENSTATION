@@ -1,15 +1,15 @@
 package com.openstation.launcher.app
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.testTag
-import com.openstation.launcher.design.PaperSignalTheme
+import com.openstation.launcher.app.nav.NavHost
+import com.openstation.launcher.app.nav.ScreenStack
 
-/** Корень приложения. В T-10 — пустой экран; тема и навигация подключаются в T-11/T-12. */
+/** Корень приложения: навигация по стеку экранов. */
 @Composable
-fun LauncherApp(destination: Destination) {
-    Box(Modifier.fillMaxSize().background(PaperSignalTheme.colors.background).testTag("launcher-root-${destination.name.lowercase()}"))
+fun LauncherApp(stack: ScreenStack) {
+    NavHost(
+        stack = stack,
+        screenContent = { StubScreen(it, stack) },
+        layerContent = { StubLayer(it, stack) },
+    )
 }

@@ -1,6 +1,7 @@
 package com.openstation.launcher.catalog
 
 import androidx.compose.runtime.Composable
+import com.openstation.launcher.app.nav.Screen
 import com.openstation.launcher.design.PaperSignalTheme
 
 /** Запись каталога: [id] одновременно `testTag` корня записи и значение `--es entry <id>`. */
@@ -16,6 +17,10 @@ object CatalogEntries {
         add(CatalogEntry("l1-tokens-colors") { CatalogColors() })
         add(CatalogEntry("l1-tokens-typography") { CatalogTypography() })
         add(CatalogEntry("l1-tokens-numerals-on") { PaperSignalTheme(signalNumerals = true) { CatalogNumerals() } })
+        add(CatalogEntry("l1-focus-states") { CatalogFocusStates() })
+        add(CatalogEntry("l1-nav-home") { CatalogNavScreen(Screen.HOME) })
+        add(CatalogEntry("l1-nav-placeholder") { CatalogNavScreen(Screen.SETTINGS) })
+        add(CatalogEntry("l1-nav-menu-layer") { CatalogNavScreen(Screen.HOME, withMenu = true) })
         add(CatalogEntry("l1-tokens-numerals-off") { PaperSignalTheme(signalNumerals = false) { CatalogNumerals() } })
     }
 

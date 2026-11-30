@@ -22,23 +22,23 @@ class MainActivityTest {
 
     @Test fun launchWithoutComponentShowsHome() {
         Robolectric.buildActivity(MainActivity::class.java, intentTo(null)).setup()
-        rule.onNodeWithTag("launcher-root-home").assertIsDisplayed()
+        rule.onNodeWithTag("screen-home").assertIsDisplayed()
     }
 
     @Test fun aliasNameSelectsScreen() {
         Robolectric.buildActivity(MainActivity::class.java, intentTo("YandexMusicActivity")).setup()
-        rule.onNodeWithTag("launcher-root-yandex_music").assertIsDisplayed()
+        rule.onNodeWithTag("screen-yandex-music").assertIsDisplayed()
     }
 
     @Test fun newIntentWithOtherAliasSwitchesScreen() {
         val controller = Robolectric.buildActivity(MainActivity::class.java, intentTo(null)).setup()
         controller.newIntent(intentTo("RemoteSetupActivity"))
-        rule.onNodeWithTag("launcher-root-remote_setup").assertIsDisplayed()
+        rule.onNodeWithTag("screen-remote-setup").assertIsDisplayed()
     }
 
     @Test fun extrasDoNotAffectRouting() {
         val intent = intentTo(null).putExtra("go_home", false).putExtra("destination", "YANDEX_MUSIC")
         Robolectric.buildActivity(MainActivity::class.java, intent).setup()
-        rule.onNodeWithTag("launcher-root-home").assertIsDisplayed()
+        rule.onNodeWithTag("screen-home").assertIsDisplayed()
     }
 }

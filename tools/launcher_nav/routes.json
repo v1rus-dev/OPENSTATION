@@ -1,0 +1,157 @@
+{
+ "_comment": "Маршруты walk.py. steps: key (adb keyevent без KEYCODE_), longpress (длинное OK), expect — screen (resource-id экрана) и/или focus (resource-id элемента с фокусом). KEYCODE_HOME запрещён. needs_hold: маршрут требует настоящего удержания клавиши; `adb shell input keyevent --longpress` шлёт DOWN, повтор и UP подряд (короче 460 мс), поэтому такой маршрут по умолчанию пропускается (--with-hold), длинное OK проверяют Compose UI-тесты.",
+ "routes": [
+  {
+   "name": "home-initial",
+   "steps": [
+    {
+     "expect": {
+      "screen": "screen-home",
+      "focus": "tile.music"
+     }
+    }
+   ]
+  },
+  {
+   "name": "music-and-back",
+   "steps": [
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-music",
+      "focus": "back"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "tile.music"
+     }
+    }
+   ]
+  },
+  {
+   "name": "apps-focus-restore",
+   "steps": [
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_RIGHT",
+     "expect": {
+      "focus": "tile.apps"
+     }
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "back"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "tile.apps"
+     }
+    }
+   ]
+  },
+  {
+   "name": "settings-via-dpad",
+   "steps": [
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_RIGHT",
+     "expect": {
+      "focus": "tile.timers"
+     }
+    },
+    {
+     "key": "DPAD_RIGHT",
+     "expect": {
+      "focus": "tile.settings"
+     }
+    },
+    {
+     "key": "DPAD_RIGHT",
+     "expect": {
+      "focus": "tile.settings"
+     }
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-settings"
+     }
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "tile.settings"
+     }
+    }
+   ]
+  },
+  {
+   "name": "long-ok-menu-back-order",
+   "steps": [
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "key": "DPAD_LEFT"
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "tile.music"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "back-on-home-ignored",
+   "steps": [
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
+     }
+    }
+   ]
+  }
+ ]
+}
