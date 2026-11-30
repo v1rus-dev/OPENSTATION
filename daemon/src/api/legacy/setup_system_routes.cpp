@@ -46,24 +46,14 @@ void register_setup_system_routes(Router& router, SetupSystemDeps& deps) {
         deps.save_cfg(c);
         json::Value st = deps.build_status_json();
         std::string out = st.dump(-1);
-        if (deps.http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("telemetry");
-            msg["data"] = std::move(st);
-            deps.http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (deps.bus.subscriber_count(core::Topic::Status) > 0) deps.bus.publish(core::Topic::Status, st);
         return HttpResponse::json(out);
     };
     auto h_post_setup_dismiss_ota_wizard = [&](const HttpRequest& req) -> HttpResponse {
         ::unlink(deps.kPostOtaWizardPath);
         json::Value st = deps.build_status_json();
         std::string out = st.dump(-1);
-        if (deps.http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("telemetry");
-            msg["data"] = std::move(st);
-            deps.http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (deps.bus.subscriber_count(core::Topic::Status) > 0) deps.bus.publish(core::Topic::Status, st);
         return HttpResponse::json(out);
     };
     auto h_post_setup_reset = [&](const HttpRequest& req) -> HttpResponse {
@@ -76,12 +66,7 @@ void register_setup_system_routes(Router& router, SetupSystemDeps& deps) {
         deps.save_cfg(c);
         json::Value st = deps.build_status_json();
         std::string out = st.dump(-1);
-        if (deps.http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("telemetry");
-            msg["data"] = std::move(st);
-            deps.http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (deps.bus.subscriber_count(core::Topic::Status) > 0) deps.bus.publish(core::Topic::Status, st);
         return HttpResponse::json(out);
     };
     auto h_get_system_dns_latency = [&](const HttpRequest& req) -> HttpResponse {
@@ -219,12 +204,7 @@ void register_setup_system_routes(Router& router, SetupSystemDeps& deps) {
         json::Value st = deps.build_status_json();
         st["ok"] = json::Value::make_bool(ok);
         std::string out = st.dump(-1);
-        if (deps.http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("telemetry");
-            msg["data"] = std::move(st);
-            deps.http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (deps.bus.subscriber_count(core::Topic::Status) > 0) deps.bus.publish(core::Topic::Status, st);
         return HttpResponse::json(out);
     };
     auto h_post_system_restart_daemon = [&](const HttpRequest& req) -> HttpResponse {

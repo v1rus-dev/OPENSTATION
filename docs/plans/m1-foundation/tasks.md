@@ -267,6 +267,7 @@
 
 ## T-12b — Издатели → шина, Logger, PCM, удаление прямой рассылки
 - after: T-12a
+- status: done (R7)
 - files:
   - `daemon/src/main.cpp` (и `api/legacy/*` — места `broadcast_ws_text` после T-8), `daemon/src/utils/logger.hpp`, `daemon/src/hw/audio_engine.{hpp,cpp}` (PCM-сток)
   - `daemon/src/web/http_ws_server.{hpp,cpp}` (удаление обёрток `broadcast_ws_text/audio`)

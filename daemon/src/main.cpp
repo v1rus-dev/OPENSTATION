@@ -51,6 +51,7 @@
 #include "system/station_helpers.hpp"
 #include "utils/json_min.hpp"
 #include "utils/logger.hpp"
+#include "core/event_bus.hpp"
 #include "web/http_ws_server.hpp"
 #include "wyoming/wyoming_server.hpp"
 
@@ -629,6 +630,7 @@ int main(int argc, char** argv) {
     MqttClient mqtt;
     OtaManager ota;
     PluginManager plugins;
+    core::EventBus bus;  // declared before `http`: outlives every publisher and the WS adapter
     HttpWsServer http;
 
     std::atomic<bool> bluetooth_enabled{false};
@@ -1150,12 +1152,7 @@ int main(int argc, char** argv) {
             u["cmd"] = json::Value::make_str("weather_event");
             u["durationMs"] = json::Value::make_int(15000);
             send_udp_json(8086, u.dump(-1));
-            if (http.ws_client_count() > 0) {
-                json::Value ws_evt = json::Value::make_obj();
-                ws_evt["type"] = json::Value::make_str("weather_event");
-                ws_evt["data"] = flat;
-                http.broadcast_ws_text(ws_evt.dump(-1));
-            }
+            if (bus.subscriber_count(core::Topic::Weather) > 0) bus.publish(core::Topic::Weather, flat);
         }
     };
 
@@ -1769,13 +1766,13 @@ int main(int argc, char** argv) {
         leds.trigger_flash(255, 140, 0, 2200);
         leds.trigger_screen_text("ТАЙМЕР: " + t.label, 255, 165, 0, 6000);
         audio.play_timer_alarm();
-        if (http.ws_client_count() > 0) {
+        if (bus.subscriber_count(core::Topic::Timers) > 0) {
+            // Bus payload has no "type" (the legacy adapter adds timer_fired); the label is dynamic -> publish, not try_publish.
             json::Value evt = json::Value::make_obj();
-            evt["type"] = json::Value::make_str("timer_fired");
             evt["id"] = json::Value::make_int(t.id);
             evt["label"] = json::Value::make_str(t.label);
             evt["totalSec"] = json::Value::make_int(t.total_sec);
-            http.broadcast_ws_text(evt.dump(-1));
+            bus.publish(core::Topic::Timers, evt);
         }
     });
 
@@ -1806,13 +1803,12 @@ int main(int argc, char** argv) {
                 }).detach();
             }
         }
-        if (http.ws_client_count() > 0) {
-            json::Value evt = json::Value::make_obj();
-            evt["type"] = json::Value::make_str("alarm_fired");
+        if (bus.subscriber_count(core::Topic::Alarms) > 0) {
+            json::Value evt = json::Value::make_obj();  // no "type": the legacy adapter adds alarm_fired
             evt["id"] = json::Value::make_int(a.id);
             evt["label"] = json::Value::make_str(a.label);
             evt["time"] = json::Value::make_str(a.time);
-            http.broadcast_ws_text(evt.dump(-1));
+            bus.publish(core::Topic::Alarms, evt);
         }
     };
 
@@ -2198,9 +2194,7 @@ int main(int argc, char** argv) {
         leds.trigger_screen_text(txt, r, g, b, dur);
     };
     acb.broadcast_event = [&](const json::Value& evt) {
-        if (http.ws_client_count() > 0) {
-            http.broadcast_ws_text(evt.dump(-1));
-        }
+        if (bus.subscriber_count(core::Topic::Assistant) > 0) bus.publish(core::Topic::Assistant, evt);
         json::Value u = evt;
         u["cmd"] = json::Value::make_str("assistant_event");
         send_udp_json(8086, u.dump(-1));
@@ -3867,9 +3861,12 @@ fi
         },
         recover_android_audio_services);
 
-    audio.set_ws_audio_sink([&](const int16_t* pcm, size_t samples) {
-        http.broadcast_ws_audio(pcm, samples);
-    });
+    // Capture thread -> client PCM rings: try_lock, no malloc, outside the bus (AC-14/AC-16).
+    audio.set_ws_audio_sink(
+        [](void* ctx, const int16_t* pcm, size_t samples) {
+            static_cast<HttpWsServer*>(ctx)->broadcast_ws_audio(pcm, samples);
+        },
+        &http);
 
     // _wyoming._tcp only while Wyoming is enabled; _adb._tcp arrives via update_adb_port (0 while wifiAdb is off).
     mdns.start(start_cfg.device_hostname, start_cfg.web_port, start_cfg.wyoming.enabled ? start_cfg.wyoming.port : 0);
@@ -4115,6 +4112,12 @@ fi
                                      : (hdmi_policy_failed.load() ? "error" : "pending");
         au["hdmiRouteState"] = Value::make_str(hdmi_state);
         root["audio"] = std::move(au);
+        {
+            Value bus_json = Value::make_obj();
+            bus_json["dropped"] = Value::make_int(static_cast<int64_t>(bus.dropped()));
+            bus_json["droppedLog"] = Value::make_int(static_cast<int64_t>(bus.dropped_log()));
+            root["bus"] = std::move(bus_json);
+        }
 
         root["assistant"] = assistant.get_status_json();
         root["startupShownThisBoot"] = Value::make_bool(is_startup_shown_flag());
@@ -4184,13 +4187,13 @@ fi
         return root;
     };
 
+    bus.start_dispatcher();  // thread "os-bus"; no critical formatters are registered (no audio-thread events yet)
+    http.set_event_bus(&bus);
+    // Logger sink: only try_publish_log (no network, no blocking, no allocation). Lines longer than LogEvent::text
+    // (252 bytes) are cut on a UTF-8 boundary; the legacy /ws used to carry the full line (up to ~1.2 KB).
     Logger::instance().set_sink([&](const std::string& line) {
-        if (http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("log");
-            msg["line"] = json::Value::make_str(line);
-            http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (bus.subscriber_count(core::Topic::Log) == 0) return;
+        bus.try_publish_log(core::make_log_event(line));
     });
 
     ::unlink("/data/local/openstation/openstationd.ready");
@@ -4207,7 +4210,7 @@ fi
         push_style_sync_to_launcher, save_cfg, trigger_weather_visuals};
     api::legacy::register_status_config_routes(api_router, status_config_deps);
     api::legacy::SetupSystemDeps setup_system_deps{
-        adb_mgr, build_status_json, cfg, cfg_mu, config_apply_mu, dns_mu, http, is_startup_shown_flag,
+        adb_mgr, build_status_json, bus, cfg, cfg_mu, config_apply_mu, dns_mu, is_startup_shown_flag,
         kPostOtaWizardPath, private_dns_host_cache, private_dns_mode_cache, refresh_private_dns_cache,
         save_cfg, trigger_startup_presentation};
     api::legacy::register_setup_system_routes(api_router, setup_system_deps);
@@ -4295,12 +4298,7 @@ fi
         const bool updating = state == "downloading" || state == "verifying" ||
                               state == "installing" || state == "restarting";
         leds.set_ota_progress(updating, percent_value ? percent_value->as_int() : 0);
-        if (http.ws_client_count() > 0) {
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("ota");
-            msg["data"] = st;
-            http.broadcast_ws_text(msg.dump(-1));
-        }
+        if (bus.subscriber_count(core::Topic::Ota) > 0) bus.publish(core::Topic::Ota, st);
     });
 
     // Non-blocking loopback UDP 8087 receiver for low-overhead visualizer spectrum updates (96-byte float[24] or JSON)
@@ -4433,17 +4431,15 @@ fi
             prev_voice_active = v_act;
         }
 
-        size_t ws_cnt = http.ws_client_count();
-        if (ws_cnt > 0 && (now - last_ws_tp) >= std::chrono::milliseconds(200)) {
+        // build_status_json() runs only while someone listens to `status` (AC-15); telemetry on change >= 200 ms
+        // apart, heartbeat every 5th identical tick (~1 s).
+        if (bus.subscriber_count(core::Topic::Status) > 0 && (now - last_ws_tp) >= std::chrono::milliseconds(200)) {
             last_ws_tp = now;
-            json::Value msg = json::Value::make_obj();
-            msg["type"] = json::Value::make_str("telemetry");
-            msg["data"] = build_status_json();
-            std::string dumped = msg.dump(-1);
+            std::string dumped = build_status_json().dump(-1);
             if (dumped != prev_ws_telemetry || ++ws_idle_ticks >= 5) {
-                prev_ws_telemetry = std::move(dumped);
+                prev_ws_telemetry = dumped;
                 ws_idle_ticks = 0;
-                http.broadcast_ws_text(prev_ws_telemetry);
+                bus.publish_raw(core::Topic::Status, std::move(dumped));
             }
         }
 
@@ -4496,7 +4492,7 @@ fi
             });
         }
 
-        int sleep_ms = v_act ? 50 : (ws_cnt > 0 ? 100 : 250);
+        int sleep_ms = v_act ? 50 : (bus.subscriber_count(core::Topic::Status) > 0 ? 100 : 250);
         if (spec_udp_fd >= 0) {
             struct pollfd pfd {};
             pfd.fd = spec_udp_fd;
@@ -4525,6 +4521,7 @@ fi
     plugins.stop();
     hdmi_route_worker.stop();
     http.stop();
+    bus.stop_dispatcher();
     if (plugin_sched_thread.joinable()) plugin_sched_thread.join();
     if (misc_late_thread.joinable()) misc_late_thread.join();
     if (misc_startup_thread.joinable()) misc_startup_thread.join();

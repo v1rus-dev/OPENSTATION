@@ -369,9 +369,9 @@ void AudioEngine::set_capture_enabled(bool enabled) {
     if (prev != enabled) reopen_capture_.store(true);
 }
 
-void AudioEngine::set_ws_audio_sink(WsAudioCallback cb) {
-    std::lock_guard<std::mutex> lk(ws_cb_mu_);
-    ws_audio_cb_ = std::move(cb);
+void AudioEngine::set_ws_audio_sink(WsAudioSinkFn fn, void* ctx) {
+    ws_audio_sink_storage_ = WsAudioSink{fn, ctx};
+    ws_audio_sink_.store(&ws_audio_sink_storage_, std::memory_order_release);
 }
 
 void AudioEngine::set_spectrum_needed_cb(SpectrumNeededCallback cb) {
@@ -658,9 +658,8 @@ void AudioEngine::process_frame(const int16_t* interleaved, size_t frames, int c
         if (pcm_cb_) {
             pcm_cb_(frame16, 320, rms, vqe_input);
         }
-        {
-            std::lock_guard<std::mutex> lk(ws_cb_mu_);
-            if (ws_audio_cb_) ws_audio_cb_(frame16, 320);
+        if (const WsAudioSink* sink = ws_audio_sink_.load(std::memory_order_acquire)) {
+            sink->fn(sink->ctx, frame16, 320);  // lock-free: the capture thread must not wait on lower-priority threads
         }
 
         // Internal audio visualizer spectrum: never react to room mic sound; only reset to zero

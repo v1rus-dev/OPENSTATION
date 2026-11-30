@@ -404,8 +404,8 @@ fi
 echo "   waiting for uptime >= 65 s (replay smoke + OTA background check settle)"
 for i in $(seq 1 90); do [ "$(api /api/status | jget 'd["uptimeSec"] >= 65')" = "True" ] && break; sleep 1; done
 sleep 5
-(cd "$REPO" && python3 -m tools.api_baseline.replay --deltas "$DELTAS")
-[ $? -eq 0 ] && ok "replay --deltas m0-deltas.json: 0 differences" || bad "replay --deltas m0-deltas.json"
+(cd "$REPO" && python3 -m tools.api_baseline.replay --deltas "$DELTAS" --deltas "$REPO/daemon/tests/contract/m1-deltas.json")  # M1 deltas on top of M0 (missing file is skipped)
+[ $? -eq 0 ] && ok "replay --deltas m0-deltas.json (+ m1): 0 differences" || bad "replay --deltas m0-deltas.json"
 
 echo
 echo "m0_e2e: $PASSES passed, $FAILS failed"

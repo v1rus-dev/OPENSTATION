@@ -186,6 +186,19 @@ void test_overflow_counters() {
     assert(ok == kBusRingSize && bus.dropped_log() == 5);
 }
 
+void test_make_log_event() {
+    LogEvent a = make_log_event("short line", 2);
+    assert(a.len == 10 && a.level == 2 && std::string(a.text, a.len) == "short line");
+    // 251 ASCII bytes + a 2-byte char straddling the 252-byte limit: the char is dropped whole, never split.
+    std::string s(251, 'x');
+    s += "\xD0\x96";
+    LogEvent b = make_log_event(s);
+    assert(b.len == 251 && std::string(b.text, b.len) == std::string(251, 'x'));
+    LogEvent c = make_log_event(std::string(1000, 'y'));
+    assert(c.len == sizeof(c.text));
+    assert(make_log_event("").len == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -197,6 +210,7 @@ int main() {
     test_snapshot_semantics();
     test_try_publish_dispatch();
     test_overflow_counters();
+    test_make_log_event();
     std::puts("event_bus_test: ok");
     return 0;
 }

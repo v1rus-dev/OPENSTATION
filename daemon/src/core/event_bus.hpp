@@ -1,8 +1,10 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstdint>
+#include <cstring>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -48,6 +50,17 @@ struct LogEvent {
     char text[252] = {};  // truncated, not NUL-terminated by contract (len bytes)
 };
 static_assert(sizeof(LogEvent) == 256, "log ring record is 256 bytes");
+
+// Logger sink helper: a line longer than LogEvent::text is cut on a UTF-8 boundary (never mid-sequence).
+inline LogEvent make_log_event(const std::string& line, uint8_t level = 0) {
+    LogEvent le;
+    size_t n = std::min(line.size(), sizeof(le.text));
+    while (n > 0 && n < line.size() && (static_cast<unsigned char>(line[n]) & 0xC0) == 0x80) --n;
+    std::memcpy(le.text, line.data(), n);
+    le.len = static_cast<uint16_t>(n);
+    le.level = level;
+    return le;
+}
 
 constexpr size_t kBusRingSize = 4096;
 constexpr size_t kMaxCriticalTypes = 32;

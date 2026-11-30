@@ -32,7 +32,7 @@ struct WsClient {
 
 // EventBus -> legacy `/ws` (AC-16): every topic is mapped to the JSON the web UI always received and pushed into the
 // queue of each connected client. PCM bypasses the bus (capture thread -> client rings). With no bus attached
-// (T-12a: main.cpp still publishes through the temporary broadcast_* wrappers) only the wrappers feed the queues.
+// only PCM reaches the clients.
 class WsBusAdapter {
 public:
     explicit WsBusAdapter(core::EventBus* bus = nullptr) : bus_(bus) {}
@@ -48,9 +48,6 @@ public:
     // Marks every client dead, wakes its thread and shuts its socket down (server stop).
     void shutdown_all();
 
-    // Temporary wrappers for main.cpp until T-12b moves the publishers to the bus. `text` is a complete legacy
-    // message; a telemetry message takes the coalescing path, everything else is a regular event.
-    void broadcast_text(const std::string& text);
     // Capture thread: never blocks (try_lock everywhere), never allocates.
     void broadcast_pcm(const int16_t* pcm, size_t samples);
 

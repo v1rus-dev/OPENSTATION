@@ -129,14 +129,6 @@ void WsBusAdapter::dispatch(Topic topic, Payload msg) {
     }
 }
 
-void WsBusAdapter::broadcast_text(const std::string& text) {
-    if (count_.load(std::memory_order_relaxed) == 0) return;
-    static const char kTelemetryTail[] = ",\"type\":\"telemetry\"}";
-    const size_t tl = sizeof(kTelemetryTail) - 1;
-    const bool telemetry = text.size() >= tl && text.compare(text.size() - tl, tl, kTelemetryTail) == 0;
-    dispatch(telemetry ? Topic::Status : Topic::Assistant, std::make_shared<const std::string>(text));
-}
-
 void WsBusAdapter::broadcast_pcm(const int16_t* pcm, size_t samples) {
     if (!pcm || samples == 0) return;
     std::unique_lock<std::mutex> lk(clients_mu_, std::try_to_lock);

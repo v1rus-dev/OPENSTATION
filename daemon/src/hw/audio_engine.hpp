@@ -24,6 +24,8 @@ class AudioEngine {
 public:
     using Pcm16kCallback = std::function<void(const int16_t* samples, size_t count, float rms, bool vqe_input)>;
     using WsAudioCallback = std::function<void(const int16_t* samples, size_t count)>;
+    // Capture-thread PCM sink: plain function + context so the capture thread reads it without a lock or allocation.
+    using WsAudioSinkFn = void (*)(void* ctx, const int16_t* samples, size_t count);
     using SpectrumCallback = std::function<void(const std::array<float, 24>& bands)>;
     using SpectrumNeededCallback = std::function<bool()>;
     using InputRetryAllowedCallback = std::function<bool()>;
@@ -42,7 +44,8 @@ public:
     void set_capture_enabled(bool enabled);
     bool capture_enabled() const { return capture_enabled_.load(); }
 
-    void set_ws_audio_sink(WsAudioCallback cb);
+    // Call once (while capture may already run): the sink is published with a release store and never replaced.
+    void set_ws_audio_sink(WsAudioSinkFn fn, void* ctx);
     // Invoked once per playback chunk after start (used for first-sound startup volume ramp).
     using FirstSoundCallback = std::function<void()>;
     void set_first_sound_cb(FirstSoundCallback cb);
@@ -104,7 +107,12 @@ private:
     HalRecoverCallback hal_recover_cb_;
     SpectrumNeededCallback spec_needed_cb_;
     std::mutex spec_needed_mu_;
-    WsAudioCallback ws_audio_cb_;
+    struct WsAudioSink {
+        WsAudioSinkFn fn;
+        void* ctx;
+    };
+    WsAudioSink ws_audio_sink_storage_{};
+    std::atomic<const WsAudioSink*> ws_audio_sink_{nullptr};
     WsAudioCallback playback_reference_cb_;
     FirstSoundCallback first_sound_cb_;
     std::mutex ws_cb_mu_;

@@ -151,6 +151,19 @@ adb shell "cd $D && ./openstationd --daemon </dev/null >/dev/null 2>&1" >/dev/nu
 for i in $(seq 1 60); do [ "$(api /api/status | jget 'd["uptimeSec"] >= 0')" = "True" ] && break; sleep 1; [ $((i % 5)) -eq 0 ] && adb_sync; done
 eq "info.id is stable after a daemon restart" "$(v1_info | jget 'd["data"]["id"]')" "$(echo "$INFO" | jget 'd["data"]["id"]')"
 # ---------------------------------------------------------------- 3. legacy WS adapter (T-12a/T-12b)
+echo "== 3. event bus / legacy /ws (T-12b)"
+eq "/api/status.bus = {dropped, droppedLog} (ints)" "$(api /api/status | jget '(sorted(d["bus"]), type(d["bus"]["dropped"]).__name__, type(d["bus"]["droppedLog"]).__name__)')" "(['dropped', 'droppedLog'], 'int', 'int')"
+# The web UI's /ws receives telemetry (published on the bus, mapped by the legacy adapter) and the log topic.
+WSOUT="$(cd "$REPO" && python3 -I -c '
+import sys, time
+sys.path.insert(0, ".")
+from tools.api_baseline.ws_capture import WsReader
+w = WsReader("127.0.0.1:%s" % sys.argv[1]); w.start(); time.sleep(3)
+m = w.messages(); w.close()
+t = [x[2] for x in m if x[1] == "telemetry"]
+print(len(t) >= 3, sorted(t[0]) if t else None, "bus" in t[0]["data"] if t else None)
+' "$FORWARD" 2>&1 | tail -1)"
+eq "/ws: >= 3 telemetry messages in 3 s, {data,type}, data.bus present" "$WSOUT" "True ['data', 'type'] True"
 # ---------------------------------------------------------------- 4. audio thread priorities (T-13)
 
 # ---------------------------------------------------------------- last. contract replay (M0 + M1 deltas)

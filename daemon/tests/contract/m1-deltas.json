@@ -1,1 +1,9 @@
-{}
+{
+  "get_status": [
+    {
+      "path": "bus",
+      "ac": "AC-14",
+      "note": "T-12b: new EventBus counters {dropped, droppedLog} (critical/log ring overflows)."
+    }
+  ]
+}

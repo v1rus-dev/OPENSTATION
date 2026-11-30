@@ -30,6 +30,7 @@ import time
 
 from tools.api_baseline import capture as cap
 from tools.api_baseline import normalize_lib as nl
+from tools.api_baseline import replay
 
 CONTRACT = os.path.join(cap.REPO, "daemon", "tests", "contract")
 DEFAULT_CONFIG = os.path.join(CONTRACT, "ws-normalize.json")
@@ -236,7 +237,10 @@ def check_untriggerable(samples, cfg):
     return problems
 
 
-def compare_dirs(a, b):
+def compare_dirs(a, b, deltas=None):
+    """Differences between two capture directories. `deltas` (replay.load_deltas format): the `get_status` entries are
+    expected changes of the telemetry payload (telemetry == /api/status), allowed as `sample.data.<path>`."""
+    allowed = {"sample.data." + d["path"] for d in (deltas or {}).get("get_status", [])}
     problems = []
     names = sorted(f for f in set(os.listdir(a)) | set(os.listdir(b)) if f.endswith(".json") and f != STATS_FILE + ".json")
     for f in names:
@@ -248,7 +252,10 @@ def compare_dirs(a, b):
             ja, jb = json.load(fa), json.load(fb)
         ja.pop("count", None)
         jb.pop("count", None)  # how many messages arrived is timing, not shape
-        problems += ["%s: %s" % (f, d) for d in nl.diff(ja, jb)]
+        for d in nl.diff(ja, jb):
+            if f == "telemetry.json" and d.split(":", 1)[0] in allowed:
+                continue
+            problems.append("%s: %s" % (f, d))
     return problems
 
 
@@ -261,6 +268,8 @@ def main(argv=None):
     ap.add_argument("--idle-secs", type=int, default=12, help="telemetry statistics window before the triggers")
     ap.add_argument("--skip-alarm", action="store_true", help="do not wait for alarm_fired (up to ~75 s)")
     ap.add_argument("--check-against", metavar="DIR", help="exit 1 if the capture differs from DIR")
+    ap.add_argument("--deltas", nargs="?", action="append", const=os.path.join(CONTRACT, "m0-deltas.json"),
+                    help="expected get_status deltas (like replay.py; repeatable); bare --deltas = m0-deltas.json")
     ap.add_argument("--wait-smoke", type=int, default=0)
     a = ap.parse_args(argv)
     cap.smoke(a.target, a.wait_smoke)
@@ -288,7 +297,7 @@ def main(argv=None):
         fh.write("\n")
     print("captured types: %s" % ", ".join("%s x%d" % (t, d["count"]) for t, d in sorted(samples.items())))
     if a.check_against:
-        problems += ["DIFF " + p for p in compare_dirs(a.check_against, a.out)]
+        problems += ["DIFF " + p for p in compare_dirs(a.check_against, a.out, replay.load_deltas(a.deltas))]
     for p in problems:
         print(p)
     sys.exit(1 if problems else 0)

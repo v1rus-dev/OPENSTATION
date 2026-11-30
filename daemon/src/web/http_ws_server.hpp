@@ -82,11 +82,11 @@ public:
     bool start(int port, IRequestRouter* router, WsCmdHandler ws_cb);
     void stop();
 
-    // Temporary wrappers over the legacy adapter; main.cpp still publishes through them until T-12b moves it to the bus.
-    void broadcast_ws_text(const std::string& text) { ws_adapter_.broadcast_text(text); }
+    // PCM from the capture thread to the clients' rings (try_lock, no malloc; outside the bus). Everything else
+    // reaches /ws through the EventBus (set_event_bus).
     void broadcast_ws_audio(const int16_t* pcm, size_t samples) { ws_adapter_.broadcast_pcm(pcm, samples); }
     size_t ws_client_count() const { return ws_adapter_.client_count(); }
-    // Bus feeding the legacy /ws adapter; call before start(). Null = wrappers only.
+    // Bus feeding the legacy /ws adapter; call before start(). Null = no events on /ws.
     void set_event_bus(core::EventBus* bus) { ws_adapter_.set_bus(bus); }
 
     // Actual bound endpoint of the listening socket (getsockname). port() resolves port 0 requests.

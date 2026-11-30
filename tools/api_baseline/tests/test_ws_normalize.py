@@ -76,6 +76,17 @@ class WsNormalizeTest(unittest.TestCase):
             os.remove(os.path.join(b, "alarm_fired.json"))
             self.assertEqual(["alarm_fired.json: only in first"], wc.compare_dirs(a, b))
 
+    def test_compare_dirs_allows_get_status_deltas_on_telemetry_only(self):
+        with tempfile.TemporaryDirectory() as a, tempfile.TemporaryDirectory() as b:
+            for d, data in ((a, {"x": 1}), (b, {"x": 1, "bus": {"dropped": 0}})):
+                for name in ("telemetry", "ota"):
+                    with open(os.path.join(d, name + ".json"), "w") as fh:
+                        json.dump({"sample": {"type": name, "data": data}}, fh)
+            deltas = {"get_status": [{"path": "bus"}]}
+            self.assertEqual(["ota.json: sample.data.bus: only in second", "telemetry.json: sample.data.bus: only in second"],
+                             wc.compare_dirs(a, b))
+            self.assertEqual(["ota.json: sample.data.bus: only in second"], wc.compare_dirs(a, b, deltas))
+
     def test_telemetry_stats(self):
         msgs = [(i * 0.2, "telemetry", {"type": "telemetry", "data": {"uptimeSec": i // 5, "keep": 1}})
                 for i in range(20)]

@@ -5,9 +5,9 @@
 
 #include "api/router.hpp"
 #include "config.hpp"
+#include "core/event_bus.hpp"
 #include "net/adb_manager.hpp"
 #include "utils/json_min.hpp"
-#include "web/http_ws_server.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -23,11 +23,11 @@ namespace openstation::api::legacy {
 struct SetupSystemDeps {
     AdbManager& adb_mgr;
     std::function<json::Value()> build_status_json;
+    core::EventBus& bus;
     DaemonConfig& cfg;
     std::mutex& cfg_mu;
     std::mutex& config_apply_mu;
     std::mutex& dns_mu;
-    HttpWsServer& http;
     std::function<bool()> is_startup_shown_flag;
     const char* kPostOtaWizardPath;
     std::string& private_dns_host_cache;
