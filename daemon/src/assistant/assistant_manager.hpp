@@ -91,6 +91,10 @@ public:
 
     json::Value get_status_json();
 
+    // Diagnostic probe (--dump-setup-json): builds the Live setup JSON for `c` as if the plugins
+    // exposed `plugin_tools` (a JSON array of function declarations). Does not touch this instance.
+    json::Value debug_setup_json(const AssistantConfig& c, const json::Value& plugin_tools) const;
+
 private:
     enum class TriggerSource { WakeWord, Manual, Remote, Text };
 

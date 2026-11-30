@@ -206,6 +206,58 @@ int main(int argc, char** argv) {
             printf("=== SEARCH(%s) ===\n%s\n", query.c_str(), tool_web_search(query, 4).dump(2).c_str());
             return 0;
         }
+        if (strcmp(argv[i], "--dump-setup-json") == 0) {
+            using namespace openstation;
+            // Usage: --dump-setup-json <config.json> [--plugin-tools <file.json>]
+            auto read_json_file = [](const char* path, json::Value& out) {
+                FILE* fp = fopen(path, "rb");
+                if (!fp) return false;
+                std::string data;
+                char buf[4096];
+                while (size_t n = fread(buf, 1, sizeof(buf), fp)) data.append(buf, n);
+                fclose(fp);
+                return json::Parser::parse(data, out);
+            };
+            if (i + 1 >= argc) {
+                fprintf(stderr, "usage: --dump-setup-json <config.json> [--plugin-tools <file.json>]\n");
+                return 1;
+            }
+            json::Value cfg_v;
+            if (!read_json_file(argv[i + 1], cfg_v)) {
+                fprintf(stderr, "cannot read/parse config: %s\n", argv[i + 1]);
+                return 1;
+            }
+            json::Value plugin_tools = json::Value::make_arr();
+            if (i + 3 < argc && strcmp(argv[i + 2], "--plugin-tools") == 0 &&
+                !read_json_file(argv[i + 3], plugin_tools)) {
+                fprintf(stderr, "cannot read/parse plugin tools: %s\n", argv[i + 3]);
+                return 1;
+            }
+            DaemonConfig dcfg;
+            dcfg.from_json(cfg_v);
+            AssistantManager mgr;
+            json::Value setup = mgr.debug_setup_json(dcfg.assistant, plugin_tools);
+            std::vector<std::string> names;
+            if (auto* so = setup.get("setup"); so && so->is_obj()) {
+                if (auto* tl = so->get("tools"); tl && tl->is_arr()) {
+                    for (auto& t : tl->arr_val) {
+                        auto* fd = t.get("functionDeclarations");
+                        if (!fd || !fd->is_arr()) continue;
+                        for (auto& d : fd->arr_val) {
+                            if (auto* nm = d.get("name"); nm && nm->is_str()) names.push_back(nm->as_str());
+                        }
+                    }
+                }
+            }
+            std::sort(names.begin(), names.end());
+            json::Value names_v = json::Value::make_arr();
+            for (auto& n : names) names_v.push(json::Value::make_str(n));
+            json::Value out = json::Value::make_obj();
+            out["tools"] = std::move(names_v);
+            out["setup"] = std::move(setup);
+            printf("%s\n", out.dump(2).c_str());
+            return 0;
+        }
         if (strcmp(argv[i], "--daemon") == 0) {
             pid_t p1 = fork();
             if (p1 < 0) return 1;

@@ -990,6 +990,12 @@ std::string AssistantManager::personalize_system_prompt(std::string custom_sp,
     return personalize_assistant_system_prompt(std::move(custom_sp), raw_name, is_male_voice);
 }
 
+json::Value AssistantManager::debug_setup_json(const AssistantConfig& c, const json::Value& plugin_tools) const {
+    AssistantManager probe;
+    probe.cb_.get_plugin_tools = [&plugin_tools]() -> json::Value { return plugin_tools; };
+    return probe.build_setup_json(c);
+}
+
 json::Value AssistantManager::build_setup_json(const AssistantConfig& c, bool announcement, bool manual_activity) const {
     using json::Value;
     const bool ext_thinking = false; // gemini-3.8-live is locked for deterministic Live audio stability

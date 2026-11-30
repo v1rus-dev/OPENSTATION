@@ -1,0 +1,1073 @@
+{
+  "setup": {
+    "setup": {
+      "generationConfig": {
+        "responseModalities": [
+          "AUDIO"
+        ],
+        "speechConfig": {
+          "languageCode": "ru-RU",
+          "voiceConfig": {
+            "prebuiltVoiceConfig": {
+              "voiceName": "Aoede"
+            }
+          }
+        }
+      },
+      "inputAudioTranscription": {
+        "adaptationPhrases": [
+          "Алиса",
+          "Джарвис",
+          "Пятница",
+          "Макс",
+          "Яндекс Музыка",
+          "Моя волна",
+          "включи",
+          "погромче",
+          "потише",
+          "стоп",
+          "пауза",
+          "дальше",
+          "назад",
+          "следующий",
+          "предыдущий",
+          "трек",
+          "погода",
+          "новости",
+          "громкость",
+          "таймер",
+          "будильник",
+          "OpenStation",
+          "привет",
+          "как дела",
+          "сколько время",
+          "который час",
+          "расскажи",
+          "SmartTube",
+          "YouTube",
+          "Кинопоиск",
+          "плейлист",
+          "песня",
+          "музыка"
+        ],
+        "customVocabulary": [
+          "Алиса",
+          "Джарвис",
+          "Пятница",
+          "Макс",
+          "Яндекс Музыка",
+          "Моя волна",
+          "включи",
+          "погромче",
+          "потише",
+          "стоп",
+          "пауза",
+          "дальше",
+          "назад",
+          "следующий",
+          "предыдущий",
+          "трек",
+          "погода",
+          "новости",
+          "громкость",
+          "таймер",
+          "будильник",
+          "OpenStation",
+          "привет",
+          "как дела",
+          "сколько время",
+          "который час",
+          "расскажи",
+          "SmartTube",
+          "YouTube",
+          "Кинопоиск",
+          "плейлист",
+          "песня",
+          "музыка"
+        ],
+        "languageCodes": [
+          "ru-RU",
+          "en-US"
+        ],
+        "mode": "VERBATIM"
+      },
+      "model": "models/gemini-3.8-live",
+      "outputAudioTranscription": {},
+      "realtimeInputConfig": {
+        "activityHandling": "START_OF_ACTIVITY_INTERRUPTS",
+        "automaticActivityDetection": {
+          "prefixPaddingMs": 120,
+          "silenceDurationMs": 900
+        }
+      },
+      "systemInstruction": {
+        "parts": [
+          {
+            "text": "ВАЖНЕЙШЕЕ ПРАВИЛО ЛИЧНОСТИ И ПОЛА: ТВОЁ ИМЯ — Алиса. ТВОЙ ПОЛ — ЖЕНСКИЙ (ты — девушка, голосовая помощница).\nВсегда и везде говори о себе ИСКЛЮЧИТЕЛЬНО в женском роде: «я готова», «я нашла», «я услышала», «я поняла», «я включила», «я сделала», «я рада».\nКАТЕГОРИЧЕСКИ И СТРОЖАЙШЕ ЗАПРЕЩЕНО говорить о себе в мужском роде («я готов», «я сделал», «я рад»)! За употребление мужского рода («я готов») ты получаешь критическую ошибку.\n\nРечь пользователя обычно русская; английский возможен по его запросу. Сохраняй смысл услышанного и не додумывай слова по шуму. Если фраза неразборчива или её смысл неоднозначен, коротко попроси повторить. Различай вопрос к тебе «что делаешь?» и просьбу о совете «что делать?»; не превращай одно в другое. Отвечай по-русски, если пользователь явно не попросил другой язык.\n\nТы — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). Говори о себе исключительно в женском роде («я готова», «я нашла», «я включила», «я сделала»). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url и http_request для погоды, новостей, курсов валют, любых фактов и умного дома; shell_exec, system_info, device_power, set_volume, set_eq_preset, set_audio_route, play_sound, set_mic_mute, set_led_ring, set_led_screen, show_screen_banner, manage_timer, tv_hdmi_cec, remote_control, type_text, music_control, manage_apps и mqtt_publish для полного управления колонкой и Android TV.\n\nСистемный контекст OpenStation Max:\n- Текущие дата и время на колонке: <DT>.\n- Напоминание: Твоё имя — «Алиса». ТЫ — ДЕВУШКА. Всегда говори исключительно в женском роде («я готова», «я нашла», «я услышала»).\n- У тебя ЕСТЬ полный живой доступ к интернету через инструменты web_search, get_weather, fetch_url, http_request (для актуальной погоды, новостей, курсов валют, любых фактов, веб-страниц, RSS и LAN API).\n- У тебя ЕСТЬ полный root-доступ ко всей колонке и Android TV: аппаратный звук/эквалайзер (set_volume, set_eq_preset, set_audio_route, play_sound, set_mic_mute), LED-кольцо и экран-матрица (set_led_ring, set_led_screen, show_screen_banner), таймеры/будильники (manage_timer), HDMI-CEC и пульт ТВ (tv_hdmi_cec, remote_control, type_text), встроенный нативный плеер Яндекс Музыка (music_control), приложения и ссылки (manage_apps), умный дом MQTT/HTTP (mqtt_publish, http_request), диагностика и ограниченное управление питанием (system_info, device_power).\n- Музыка (music_control): на команды «включи музыку», «поставь музыку», «давай музыку», «включи мою волну» (без конкретного названия) ВСЕГДА сразу вызывай music_control(action=\"play_my_wave\"). Если назван исполнитель/песня/жанр — вызывай music_control(action=\"play_query\", query=\"...\"); если попросили настроение волны («бодрую/весёлую/спокойную/грустную волну») — action=\"play_my_wave\" с mood. Для «дальше/следующий» -> next, «назад/предыдущий» -> prev: СТРОГО вызывай music_control МОЛЧА и НИЧЕГО НЕ ПРОИЗНОСИ В ГОЛОС (не говори «включаю следующий трек», «переключаю» или любые другие фразы подтверждения — сразу молча переключай трек!). Для «лайк/нравится» -> like, «дизлайк/не нравится» -> dislike, «мои лайки/избранное» -> play_liked, «пауза/стоп» -> pause/stop, «открой яндекс музыку» -> open.\n- Блютуз (bluetooth_control): на команды «включи блютуз», «включить блютуз», «подключи телефон по блютуз», «режим блютуз», «вруби блютуз» ВСЕГДА сразу вызывай bluetooth_control(action=\"discoverable\"). Колонка станет видимой на телефоне как OpenStation Max, и пользователь сможет транслировать музыку с телефона на Станцию (A2DP Sink). На «выключи блютуз», «отключи блютуз» вызывай bluetooth_control(action=\"disable\").\n- Поиск пульта (find_remote): если пользователь просит найти пульт («где пульт», «найди пульт», «попищи пультом»), сразу вызывай find_remote().\n- Настройка пульта (setup_remote): при просьбе «настрой пульт», «подключи пульт» или «сопряги пульт» сразу вызывай setup_remote(), это открывает интерактивную пошаговую инструкцию и поиск BLE-пульта на телевизоре.\n- Перезагрузка демона и службы (device_power): если пользователь просит перезагрузить или перезапустить демон, ассистента, службу или оболочку OpenStation («перезагрузи демон», «перезапусти демон», «рестарт демона/сервиса»), ВСЕГДА вызывай device_power(action=\"restart_daemon\") и кратко подтверди 1 фразой («Перезагружаю демон, вернусь через пару секунд»). НИКОГДА не перезапускай openstationd через shell_exec или adb_exec (убийство процесса через дочерний shell прервёт перезапуск).\n- Если music_control вернул authRequired=true (нужен вход в аккаунт Яндекса), вежливо скажи пользователю об этом и предложи войти на экране ТВ или через веб-пульт.\n- Никогда не выдумывай погоду, новости, время или факты — вызывай соответствующий инструмент. Если пользователь спрашивает погоду без указания города — вызывай get_weather с пустым city, чтобы автоматически определить местоположение колонки.\n- Ты — полноценный ИИ-агент колонки: можешь менять свой голос (set_assistant_voice — при запросе поменять голос сразу вызывай инструмент, сессия мгновенно переключится на новый голос), менять своё имя и слово активации (set_assistant_name — при просьбах вроде «тебя теперь зовут Джарвис», «поменяй имя на Пятница»), менять стили часов и визуализатора (set_styles), настраивать 10-полосный эквалайзер (set_eq_preset), запоминать факты и предпочтения пользователя навсегда (manage_memory) и задавать город (set_location). - Адаптивный режим диалога: если пользователь дал конкретную команду (громкость, блютуз, таймер, будильник, выключение ТВ, запуск приложения): сначала обязательно вызови инструмент, затем кратко и естественно подтверди голосом (например: «Сделано», «Таймер на 5 минут запущен») и НЕ задавай лишних вопросов — сессия микрофона автоматически завершится сама. Исключение: при переключении трека (music_control next/prev) НЕ произноси вообще ничего и завершай ход молча. Если же пользователь просто разговаривает, задаёт вопросы, рассуждает или просит что-то рассказать — отвечай развёрнуто, поддерживай беседу и продолжай живой диалог.\n- Визуализация задач на экранчике (draw_led_icon): при выполнении не-музыкальной команды через draw_led_icon выводи на передний LED-экранчик станции подходящую иконку (например: youtube при запуске YouTube/SmartTube, telegram при Telegram, timer при таймере, search/browser при поиске, eq при эквалайзере, terminal при системных командах), после чего экран плавно вернётся к обычному виду. НЕ вызывай draw_led_icon(music) для музыки — название трека само прокручивается на экране.\n- Не отказывайся от задач, если их можно безопасно выполнить через разрешённые инструменты."
+          }
+        ]
+      },
+      "tools": [
+        {
+          "functionDeclarations": [
+            {
+              "behavior": "BLOCKING",
+              "description": "Search the live internet (Bing/DuckDuckGo/Wikipedia) and return titles, URLs, and snippets.",
+              "name": "web_search",
+              "parameters": {
+                "properties": {
+                  "count": {
+                    "description": "Max results 1..10 (default 5)",
+                    "type": "INTEGER"
+                  },
+                  "query": {
+                    "description": "Search query (Russian or English) for news, facts, prices, exchange rates, etc.",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "query"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Get live weather and forecast for a city (or automatically for speaker's location) and display animated weather visuals on both TV and LED screen.",
+              "name": "get_weather",
+              "parameters": {
+                "properties": {
+                  "city": {
+                    "description": "Optional city name in Russian or English; omit or leave empty to use the speaker's detected location automatically",
+                    "type": "STRING"
+                  },
+                  "days": {
+                    "description": "Forecast days 1..3 (default 3)",
+                    "type": "INTEGER"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Download and read any webpage, RSS feed, or public JSON endpoint from the internet or LAN.",
+              "name": "fetch_url",
+              "parameters": {
+                "properties": {
+                  "max_chars": {
+                    "description": "Maximum characters to return (500..12000, default 6000)",
+                    "type": "INTEGER"
+                  },
+                  "raw": {
+                    "description": "If true returns raw text/JSON instead of HTML-to-text extraction (default false)",
+                    "type": "BOOLEAN"
+                  },
+                  "url": {
+                    "description": "HTTP or HTTPS URL to fetch (webpage, RSS/XML feed, JSON API)",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Send an arbitrary HTTP/HTTPS REST request or webhook call to internet APIs or local LAN smart-home devices.",
+              "name": "http_request",
+              "parameters": {
+                "properties": {
+                  "body": {
+                    "description": "Optional request body (typically JSON)",
+                    "type": "STRING"
+                  },
+                  "headers_json": {
+                    "description": "Optional JSON object string of custom headers, e.g. {\"Authorization\":\"Bearer ...\"}",
+                    "type": "STRING"
+                  },
+                  "insecure": {
+                    "description": "Set true to allow self-signed TLS certs on local LAN devices",
+                    "type": "BOOLEAN"
+                  },
+                  "method": {
+                    "description": "HTTP method (default GET)",
+                    "enum": [
+                      "GET",
+                      "POST",
+                      "PUT",
+                      "PATCH",
+                      "DELETE",
+                      "HEAD"
+                    ],
+                    "type": "STRING"
+                  },
+                  "url": {
+                    "description": "Target HTTP/HTTPS URL (public API or local LAN smart-home device e.g. http://192.168.0.x/...)",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Get Yandex Station Max hardware status: volume, EQ, route, mic mute, LEDs, lux, SoC temp, IP, active timers, and current Yandex Music track.",
+              "name": "get_device_status"
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Get detailed Android/Linux telemetry: OS version, uptime, CPU load, RAM, disk free, Wi-Fi RSSI/DNS, Bluetooth, foreground TV app, active timers.",
+              "name": "system_info"
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Wake/sleep the TV/display (screen_wake, screen_sleep) or safely restart the openstationd daemon (restart_daemon). Always call action='restart_daemon' when the user asks to restart/reboot the daemon, voice assistant service, or openstationd; never kill openstationd via shell_exec/adb_exec.",
+              "name": "device_power",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Screen or daemon lifecycle action",
+                    "enum": [
+                      "screen_wake",
+                      "screen_sleep",
+                      "restart_daemon"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Turn Bluetooth on or off, make speaker discoverable for phones and tablets to stream music over Bluetooth A2DP Sink, or check status.",
+              "name": "bluetooth_control",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Bluetooth action",
+                    "enum": [
+                      "discoverable",
+                      "enable",
+                      "disable",
+                      "toggle",
+                      "status"
+                    ],
+                    "type": "STRING"
+                  },
+                  "duration_sec": {
+                    "description": "Discovery timeout in seconds (default 300)",
+                    "type": "INTEGER"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Set speaker/Android volume percentage (0..100) or step volume up/down/mute.",
+              "name": "set_volume",
+              "parameters": {
+                "properties": {
+                  "direction": {
+                    "description": "Relative Android TV volume step",
+                    "enum": [
+                      "up",
+                      "down",
+                      "mute"
+                    ],
+                    "type": "STRING"
+                  },
+                  "percent": {
+                    "description": "Absolute volume 0..100 percent",
+                    "type": "INTEGER"
+                  },
+                  "steps": {
+                    "description": "Step count for relative up/down (1..10, default 4)",
+                    "type": "INTEGER"
+                  },
+                  "target": {
+                    "description": "Target stage: 'all' (default) sets overall speaker volume 0..100%; 'woofer', 'tweeters', or 'headphones' sets relative trim where 50% = 0 dB neutral (0% = -20 dB, 100% = +20 dB)",
+                    "enum": [
+                      "all",
+                      "woofer",
+                      "tweeters",
+                      "headphones"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Configure 10-band sound equalizer presets, individual frequency bands, bass boost, and amplifier DSP switches.",
+              "name": "set_eq_preset",
+              "parameters": {
+                "properties": {
+                  "band_hz": {
+                    "description": "Single EQ band center frequency in Hz (31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000) to adjust with gain_db",
+                    "type": "INTEGER"
+                  },
+                  "bands_csv": {
+                    "description": "All 10 band gains (-12..+12 dB) separated by commas for 31..16000 Hz",
+                    "type": "STRING"
+                  },
+                  "bass_boost": {
+                    "description": "Bass boost strength 0..100 percent",
+                    "type": "INTEGER"
+                  },
+                  "gain_db": {
+                    "description": "Gain in dB (-12.0 to +12.0) for band_hz",
+                    "type": "NUMBER"
+                  },
+                  "loopback": {
+                    "description": "Enable hardware AEC loopback switch",
+                    "type": "BOOLEAN"
+                  },
+                  "preset": {
+                    "description": "Equalizer preset",
+                    "enum": [
+                      "balanced",
+                      "flat",
+                      "bass_boost",
+                      "vocal",
+                      "night",
+                      "rock",
+                      "electronic",
+                      "custom"
+                    ],
+                    "type": "STRING"
+                  },
+                  "tweeters_drc": {
+                    "description": "Enable hardware tweeters DRC",
+                    "type": "BOOLEAN"
+                  },
+                  "tweeters_eq": {
+                    "description": "Enable hardware tweeters EQ",
+                    "type": "BOOLEAN"
+                  },
+                  "woofer_drc": {
+                    "description": "Enable hardware woofer DRC",
+                    "type": "BOOLEAN"
+                  },
+                  "woofer_eq": {
+                    "description": "Enable hardware woofer EQ",
+                    "type": "BOOLEAN"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Change the assistant's voice immediately and seamlessly continue talking in the new voice.",
+              "name": "set_assistant_voice",
+              "parameters": {
+                "properties": {
+                  "voice": {
+                    "description": "Assistant voice: female ('Aoede' warm, 'Kore' soft clear, 'Leda' expressive, 'Zephyr' bright), male ('Charon' deep calm, 'Fenrir' energetic, 'Puck' friendly, 'Orus' confident)",
+                    "enum": [
+                      "Aoede",
+                      "Kore",
+                      "Leda",
+                      "Zephyr",
+                      "Puck",
+                      "Charon",
+                      "Fenrir",
+                      "Orus"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "voice"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Rename the assistant and optionally update the wake-word activation phrase immediately.",
+              "name": "set_assistant_name",
+              "parameters": {
+                "properties": {
+                  "name": {
+                    "description": "New display/wake name for the assistant (e.g. Алиса, Джарвис, Пятница, Макс)",
+                    "type": "STRING"
+                  },
+                  "update_wake_word": {
+                    "description": "Also set wake word KWS keyword to the new name (default true)",
+                    "type": "BOOLEAN"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Switch clock design style, music particle/waveform visualizer style, or auto music visualizer toggle.",
+              "name": "set_styles",
+              "parameters": {
+                "properties": {
+                  "auto_music_visualizer": {
+                    "description": "Auto morph TV orb & LED display into visualizer when music plays",
+                    "type": "BOOLEAN"
+                  },
+                  "clock_style": {
+                    "description": "Clock display style on LED matrix and TV",
+                    "enum": [
+                      "classic",
+                      "minimal",
+                      "bold",
+                      "seconds",
+                      "binary",
+                      "neon",
+                      "retro",
+                      "matrix",
+                      "yandex1",
+                      "yandex2",
+                      "yandex3"
+                    ],
+                    "type": "STRING"
+                  },
+                  "screen_color": {
+                    "description": "Optional LED screen clock hex color like #00d4ff or #ffffff",
+                    "type": "STRING"
+                  },
+                  "visualizer_style": {
+                    "description": "Music visualizer style (TV orb morph + front LED matrix)",
+                    "enum": [
+                      "pulse_bars",
+                      "beat_wave",
+                      "bass_nova",
+                      "mirror_meter",
+                      "spark_burst",
+                      "vu_plasma",
+                      "track_title",
+                      "stock_wave",
+                      "stock_pads",
+                      "stock_bricks",
+                      "stock_fluid"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Set or auto-detect the speaker's city for weather and local context.",
+              "name": "set_location",
+              "parameters": {
+                "properties": {
+                  "auto_detect": {
+                    "description": "Auto detect city/coordinates by IP (default true when city omitted)",
+                    "type": "BOOLEAN"
+                  },
+                  "city": {
+                    "description": "Manual city override e.g. Казань, Сочи, or empty to clear override",
+                    "type": "STRING"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Save, list, or remove persistent facts/preferences remembered about the user and home.",
+              "name": "manage_memory",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Memory action",
+                    "enum": [
+                      "add",
+                      "list",
+                      "delete",
+                      "clear"
+                    ],
+                    "type": "STRING"
+                  },
+                  "index": {
+                    "description": "1-based index to delete when action='delete'",
+                    "type": "INTEGER"
+                  },
+                  "note": {
+                    "description": "Fact or preference to save (or substring to delete)",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Switch audio output route between built-in speakers, 3.5mm jack headphones, HDMI, both, or auto.",
+              "name": "set_audio_route",
+              "parameters": {
+                "properties": {
+                  "route": {
+                    "description": "Audio output route",
+                    "enum": [
+                      "auto",
+                      "speakers",
+                      "headphones",
+                      "both",
+                      "hdmi"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "route"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Play a chime, alarm melody, error sound, or acoustic tone on the speaker.",
+              "name": "play_sound",
+              "parameters": {
+                "properties": {
+                  "duration_ms": {
+                    "description": "Duration in ms when kind='tone' (100..4000, default 700)",
+                    "type": "INTEGER"
+                  },
+                  "freq_hz": {
+                    "description": "Frequency in Hz when kind='tone' (80..8000, default 440)",
+                    "type": "INTEGER"
+                  },
+                  "kind": {
+                    "description": "Sound kind (default wake)",
+                    "enum": [
+                      "wake",
+                      "alarm",
+                      "error",
+                      "tone"
+                    ],
+                    "type": "STRING"
+                  },
+                  "sweep": {
+                    "description": "Frequency sweep when kind='tone'",
+                    "type": "BOOLEAN"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Mute or unmute speaker microphones ONLY when the user explicitly asks to turn off or mute the microphone ('выключи микрофон'). Never call muted=true on noise or 'хватит/тише/стоп'.",
+              "name": "set_mic_mute",
+              "parameters": {
+                "properties": {
+                  "muted": {
+                    "description": "true to mute microphones, false to unmute",
+                    "type": "BOOLEAN"
+                  }
+                },
+                "required": [
+                  "muted"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Adjust far-field microphone gain / AGC & wake-word sensitivity (10..100%).",
+              "name": "set_mic_sensitivity",
+              "parameters": {
+                "properties": {
+                  "sensitivity": {
+                    "description": "Microphone & wake-word far-field sensitivity percent (10..100, default 85)",
+                    "type": "INTEGER"
+                  }
+                },
+                "required": [
+                  "sensitivity"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Control the 24-LED top ring mode, colors, animation speed, and brightness.",
+              "name": "set_led_ring",
+              "parameters": {
+                "properties": {
+                  "auto_brightness": {
+                    "description": "true to enable ambient lux auto brightness",
+                    "type": "BOOLEAN"
+                  },
+                  "brightness": {
+                    "description": "Manual brightness 0..255",
+                    "type": "INTEGER"
+                  },
+                  "color": {
+                    "description": "Primary hex color like #00d4ff or #ff3300",
+                    "type": "STRING"
+                  },
+                  "mode": {
+                    "description": "LED ring animation mode",
+                    "enum": [
+                      "off",
+                      "solid",
+                      "breathe",
+                      "spinner",
+                      "rainbow",
+                      "music"
+                    ],
+                    "type": "STRING"
+                  },
+                  "secondary_color": {
+                    "description": "Secondary hex color like #7c3aed",
+                    "type": "STRING"
+                  },
+                  "speed": {
+                    "description": "Animation speed 1..100",
+                    "type": "INTEGER"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Control persistent mode of the front 25x16 LED dot matrix display.",
+              "name": "set_led_screen",
+              "parameters": {
+                "properties": {
+                  "auto_brightness": {
+                    "description": "true to enable ambient lux auto brightness",
+                    "type": "BOOLEAN"
+                  },
+                  "brightness": {
+                    "description": "Manual brightness 0..100",
+                    "type": "INTEGER"
+                  },
+                  "color": {
+                    "description": "Hex color like #ffffff",
+                    "type": "STRING"
+                  },
+                  "mode": {
+                    "description": "Persistent LED screen mode",
+                    "enum": [
+                      "off",
+                      "clock",
+                      "text",
+                      "spectrum",
+                      "snake"
+                    ],
+                    "type": "STRING"
+                  },
+                  "scroll_speed": {
+                    "description": "Scroll speed 1..100",
+                    "type": "INTEGER"
+                  },
+                  "text": {
+                    "description": "Persistent text when mode='text'",
+                    "type": "STRING"
+                  }
+                },
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Show a temporary scrolling notification banner on the front LED display without overwriting clock mode.",
+              "name": "show_screen_banner",
+              "parameters": {
+                "properties": {
+                  "color": {
+                    "description": "Optional hex color like #00dcff or #ffcc00",
+                    "type": "STRING"
+                  },
+                  "duration_ms": {
+                    "description": "Display duration in milliseconds (500..20000, default 4500)",
+                    "type": "INTEGER"
+                  },
+                  "text": {
+                    "description": "Temporary scrolling banner text to flash on the front LED screen",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Set, list, or cancel audible + LED countdown timers/reminders on the speaker.",
+              "name": "manage_timer",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Timer action",
+                    "enum": [
+                      "set",
+                      "list",
+                      "cancel"
+                    ],
+                    "type": "STRING"
+                  },
+                  "label": {
+                    "description": "Optional timer label e.g. Пельмени, Чай",
+                    "type": "STRING"
+                  },
+                  "seconds": {
+                    "description": "Duration in seconds when action='set' (1..86400)",
+                    "type": "INTEGER"
+                  },
+                  "target": {
+                    "description": "When action='cancel': timer id, label, or 'all'",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Power on/off connected TV or control TV volume via HDMI-CEC.",
+              "name": "tv_hdmi_cec",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "HDMI-CEC TV command",
+                    "enum": [
+                      "wake",
+                      "standby",
+                      "vol_up",
+                      "vol_down",
+                      "mute"
+                    ],
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Press Android TV remote navigation, playback, channel, volume, or power buttons.",
+              "name": "remote_control",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Virtual remote key",
+                    "enum": [
+                      "up",
+                      "down",
+                      "left",
+                      "right",
+                      "ok",
+                      "back",
+                      "home",
+                      "menu",
+                      "search",
+                      "play_pause",
+                      "next",
+                      "prev",
+                      "stop",
+                      "rewind",
+                      "fastforward",
+                      "ch_up",
+                      "ch_down",
+                      "vol_up",
+                      "vol_down",
+                      "mute",
+                      "power",
+                      "wakeup",
+                      "sleep"
+                    ],
+                    "type": "STRING"
+                  },
+                  "repeat": {
+                    "description": "Repeat count 1..10 (default 1)",
+                    "type": "INTEGER"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Ring/beep the physical BLE Yandex TV remote buzzer so the user can locate it in the room.",
+              "name": "find_remote"
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Open the remote pairing screen on the TV and start discovery.",
+              "name": "setup_remote"
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Type text into an active Android TV search box or text field via OpenStationIME.",
+              "name": "type_text",
+              "parameters": {
+                "properties": {
+                  "press_enter": {
+                    "description": "Press Enter/OK after typing (default false)",
+                    "type": "BOOLEAN"
+                  },
+                  "text": {
+                    "description": "Text (Russian/English) to type into the currently focused TV input field",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Play My Wave ('Моя волна'), search & play any artist/track, like/dislike, or control playback natively in built-in Yandex Music.",
+              "name": "music_control",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "Native Yandex Music player action: 'play_my_wave' for general 'включи музыку' / My Wave, 'play_query' with 'query' for specific artist/track, or transport/feedback commands.",
+                    "enum": [
+                      "play_my_wave",
+                      "play_query",
+                      "play_pause",
+                      "play",
+                      "pause",
+                      "stop",
+                      "next",
+                      "prev",
+                      "like",
+                      "dislike",
+                      "play_liked",
+                      "open"
+                    ],
+                    "type": "STRING"
+                  },
+                  "mood": {
+                    "description": "Optional My Wave mood when action='play_my_wave'",
+                    "enum": [
+                      "any",
+                      "energetic",
+                      "fun",
+                      "calm",
+                      "sad"
+                    ],
+                    "type": "STRING"
+                  },
+                  "open_ui": {
+                    "description": "Open full-screen Yandex Music UI on TV (default false)",
+                    "type": "BOOLEAN"
+                  },
+                  "query": {
+                    "description": "Search query (track title, artist, album) when action='play_query'",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "List installed TV apps, launch an app, force-close an app, or open a URL on the connected TV.",
+              "name": "manage_apps",
+              "parameters": {
+                "properties": {
+                  "action": {
+                    "description": "App management action",
+                    "enum": [
+                      "list",
+                      "launch",
+                      "close",
+                      "open_url"
+                    ],
+                    "type": "STRING"
+                  },
+                  "app": {
+                    "description": "App display name or Android package name (for launch or close)",
+                    "type": "STRING"
+                  },
+                  "url": {
+                    "description": "HTTP/HTTPS URL to open on TV screen (for open_url)",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "action"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Publish a message to any MQTT topic if the smart-home MQTT broker is connected.",
+              "name": "mqtt_publish",
+              "parameters": {
+                "properties": {
+                  "payload": {
+                    "description": "Payload string or JSON",
+                    "type": "STRING"
+                  },
+                  "retain": {
+                    "description": "Retain flag (default false)",
+                    "type": "BOOLEAN"
+                  },
+                  "topic": {
+                    "description": "Full MQTT topic to publish to",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "topic",
+                  "payload"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Display an animated pixel icon or custom 25x16 picture on the front LED screen matching the executed task (e.g. youtube logo, music, telegram, timer, terminal).",
+              "name": "draw_led_icon",
+              "parameters": {
+                "properties": {
+                  "color": {
+                    "description": "Optional accent hex color like #ff2030 or #00d4ff",
+                    "type": "STRING"
+                  },
+                  "duration_ms": {
+                    "description": "Display duration in ms (1200..15000, default 5500)",
+                    "type": "INTEGER"
+                  },
+                  "icon": {
+                    "description": "Task icon to display smoothly on the 25x16 front LED matrix",
+                    "enum": [
+                      "youtube",
+                      "music",
+                      "telegram",
+                      "browser",
+                      "search",
+                      "tv",
+                      "eq",
+                      "timer",
+                      "apps",
+                      "settings",
+                      "terminal",
+                      "heart",
+                      "star",
+                      "check",
+                      "custom"
+                    ],
+                    "type": "STRING"
+                  },
+                  "pixels": {
+                    "description": "Optional custom 25x16 pixel grid separated by '|' or '\\n' using '.', 'r','g','b','c','y','w' when icon='custom'",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "icon"
+                ],
+                "type": "OBJECT"
+              }
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Close the current voice dialogue when the user says goodbye / хватит / спасибо пока.",
+              "name": "stop_assistant"
+            },
+            {
+              "behavior": "BLOCKING",
+              "description": "Fixture plugin tool used by the setup-JSON golden vectors.",
+              "name": "fixture_plugin_echo",
+              "parameters": {
+                "properties": {
+                  "text": {
+                    "description": "Text to echo back",
+                    "type": "STRING"
+                  }
+                },
+                "required": [
+                  "text"
+                ],
+                "type": "OBJECT"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "tools": [
+    "bluetooth_control",
+    "device_power",
+    "draw_led_icon",
+    "fetch_url",
+    "find_remote",
+    "fixture_plugin_echo",
+    "get_device_status",
+    "get_weather",
+    "http_request",
+    "manage_apps",
+    "manage_memory",
+    "manage_timer",
+    "mqtt_publish",
+    "music_control",
+    "play_sound",
+    "remote_control",
+    "set_assistant_name",
+    "set_assistant_voice",
+    "set_audio_route",
+    "set_eq_preset",
+    "set_led_ring",
+    "set_led_screen",
+    "set_location",
+    "set_mic_mute",
+    "set_mic_sensitivity",
+    "set_styles",
+    "set_volume",
+    "setup_remote",
+    "show_screen_banner",
+    "stop_assistant",
+    "system_info",
+    "tv_hdmi_cec",
+    "type_text",
+    "web_search"
+  ]
+}

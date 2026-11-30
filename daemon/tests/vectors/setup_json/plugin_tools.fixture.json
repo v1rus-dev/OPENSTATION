@@ -1,0 +1,14 @@
+[
+  {
+    "name": "fixture_plugin_echo",
+    "description": "Fixture plugin tool used by the setup-JSON golden vectors.",
+    "behavior": "BLOCKING",
+    "parameters": {
+      "type": "OBJECT",
+      "properties": {
+        "text": {"type": "STRING", "description": "Text to echo back"}
+      },
+      "required": ["text"]
+    }
+  }
+]
