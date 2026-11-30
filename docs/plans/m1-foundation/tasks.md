@@ -225,6 +225,7 @@
 
 ## T-11 — EventBus и MPSC-кольца (host-only)
 - after: T-10
+- status: done (R6)
 - files:
   - `daemon/src/core/{event_bus.hpp,event_bus.cpp,mpsc_ring.hpp}` (new)
   - `daemon/CMakeLists.txt` (`OPENSTATION_ENABLE_TSAN`, взаимоисключающая с ASan; цель `event_bus_flood_test` без санитайзеров)
