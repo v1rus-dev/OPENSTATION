@@ -291,6 +291,7 @@
 
 ## T-7 — Единый шаблон `rc_local`, образы без ADB TCP, права `config.json`, инвентаризация 5555
 - after: T-9
+- status: done (ffa19af)
 - files:
   - `scripts/templates/rc_local_block.sh` (НОВЫЙ единый канонический шаблон)
   - `scripts/deploy.ps1`
@@ -321,6 +322,7 @@
 
 ## T-7b — Миграция `rc_local` на существующих установках
 - after: T-7
+- status: done (24e777a); эффект на станциях — только HW-4
 - files:
   - `daemon/src/system/rc_local_migration.{hpp,cpp}`
   - `daemon/src/main.cpp` (вызов при `is_upgrade`, подсказка, поля `/api/status.security`)
