@@ -32,6 +32,27 @@ class UnderrunTest(unittest.TestCase):
         th = m.parse_audio_flinger(PLAYING)
         self.assertEqual(m.underrun_count(th, 999), ("thread_raw_underruns", 7))  # только выходные потоки
 
+    def test_real_playing_sample_blank_type_column(self):
+        th = m.parse_audio_flinger((FX / "audio_flinger_playing_api28.txt").read_text())
+        playing = [t for th_ in th for t in th_["tracks"] if t["active"]]
+        self.assertEqual(len(playing), 1)
+        self.assertEqual((playing[0]["client"], playing[0]["session"], playing[0]["underruns"]), (26318, 1473, 0))
+        self.assertEqual(m.underrun_count(th, 1473), ("track_counter", 0))
+
+    def test_media_player_sessions_by_pid(self):
+        sess = m.parse_media_player_sessions((FX / "media_player_playing_api28.txt").read_text())
+        self.assertEqual(sess, {26318: [1473]})
+
+    def test_snapshot_resolves_session_from_pid(self):
+        class A:
+            def shell(self, cmd, timeout=0):
+                p = FX / ("media_player_playing_api28.txt" if "media.player" in cmd else "audio_flinger_playing_api28.txt")
+                return p.read_text()
+
+        self.assertEqual(m.underrun_snapshot(A(), pids=[26318]), ("track_counter", 0, 1473))
+        # процесс без MediaPlayer -> запасной метод
+        self.assertEqual(m.underrun_snapshot(A(), pids=[1])[0], "thread_raw_underruns")
+
     def test_input_thread_ignored(self):
         th = m.parse_audio_flinger(PLAYING)
         self.assertEqual(len(th), 1)

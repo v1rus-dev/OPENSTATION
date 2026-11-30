@@ -68,6 +68,13 @@ class DaemonStubTest(unittest.TestCase):
         self.assertIn("toybox nc -u", cmd)
         self.assertIn("127.0.0.1 8086", cmd)
 
+    def test_overrides(self):
+        r = ds.apply_overrides(ds.load_routes(), ["get_status:config.setupCompleted=true"])
+        self.assertIs(r[("GET", "/api/status")]["body"]["config"]["setupCompleted"], True)
+        for bad in ("get_status:config.nope=1", "nope:a=1", "get_status"):
+            with self.assertRaises(ValueError):
+                ds.apply_overrides(ds.load_routes(), [bad])
+
     def test_self_test(self):
         self.assertEqual(ds.self_test(), 0)
 

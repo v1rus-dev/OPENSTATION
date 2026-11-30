@@ -4,7 +4,7 @@
 HTTP: на 127.0.0.1 хоста отвечает записанными ответами daemon/tests/contract/baseline/ (метод + путь; запрос
 игнорируется; неизвестный путь -> 404). UDP: по сценарию шлёт события на 8086 лаунчера.
 
-  daemon_stub.py [--port 8080] [--udp-scenario file.json] [--udp-mode adb --serial S]
+  daemon_stub.py [--port 8080] [--set get_status:config.setupCompleted=true] [--udp-scenario file.json] [--udp-mode adb --serial S]
   daemon_stub.py --self-test
 На устройстве: `adb reverse tcp:8080 tcp:8080` (HTTP). UDP по adb reverse не ходит — режим `adb` шлёт пакет
 командой `toybox nc -u` на самом устройстве в 127.0.0.1:8086.
@@ -34,6 +34,31 @@ def load_routes(baseline_dir=BASELINE):
         if rec.get("route_id") == "get_unknown":
             continue
         routes[(rec["method"].upper(), rec["path"])] = rec
+    return routes
+
+
+def apply_overrides(routes, specs):
+    """`route_id:dotted.path=<json>` -> правка тела ответа (например, `get_status:config.setupCompleted=true`).
+
+    Нужна для измерений: записанный baseline снят на «чистой» станции, где лаунчер открывает мастер настройки.
+    """
+    for spec in specs or []:
+        try:
+            target, value = spec.split("=", 1)
+            rid, path = target.split(":", 1)
+            value = json.loads(value)
+        except ValueError:
+            raise ValueError("ожидается route_id:path=json, получено %r" % spec)
+        recs = [r for r in routes.values() if r["route_id"] == rid]
+        if not recs:
+            raise ValueError("нет маршрута %s" % rid)
+        node = recs[0]["body"]
+        keys = path.split(".")
+        for k in keys[:-1]:
+            node = node[k]
+        if keys[-1] not in node:
+            raise ValueError("нет поля %s в %s" % (path, rid))
+        node[keys[-1]] = value
     return routes
 
 
@@ -150,6 +175,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--baseline", default=str(BASELINE))
+    ap.add_argument("--set", action="append", default=[], metavar="ROUTE_ID:PATH=JSON")
     ap.add_argument("--udp-scenario")
     ap.add_argument("--udp-mode", choices=["direct", "adb"], default="adb")
     ap.add_argument("--serial")
@@ -157,8 +183,9 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.self_test:
         return self_test()
-    srv = start_http(a.port, load_routes(a.baseline))
-    print("daemon_stub: http://%s:%d, маршрутов: %d" % (BIND, srv.server_address[1], len(load_routes(a.baseline))), flush=True)
+    routes = apply_overrides(load_routes(a.baseline), a.set)
+    srv = start_http(a.port, routes)
+    print("daemon_stub: http://%s:%d, маршрутов: %d" % (BIND, srv.server_address[1], len(routes)), flush=True)
     if a.udp_scenario:
         items = load_udp_scenario(a.udp_scenario)
         threading.Thread(target=run_udp_scenario, args=(items, lambda m: send_udp(m, a.udp_mode, serial=a.serial)),

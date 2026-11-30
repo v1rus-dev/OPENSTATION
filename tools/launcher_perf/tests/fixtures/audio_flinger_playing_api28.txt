@@ -1,0 +1,312 @@
+Libraries NOT loaded:
+Libraries loaded:
+ Library virtualsurround
+  path: /vendor/lib/soundfx/libvirtualsurround.so
+  Virtualsurround / Amlogic
+    UUID: c8459cd3-4400-4859-b76b-e12cc2aa67ce
+    TYPE: c656ec6f-d6be-4e7f-854b-1218077f3915
+    apiVersion: 00020000
+    flags: 00C00204
+ Library treblebass
+  path: /vendor/lib/soundfx/libtreblebasswrapper.so
+  TrebleBass / Amlogic
+    UUID: 76733af0-2889-11e2-81c1-0800200c9a66
+    TYPE: 7e282240-242e-11e6-bb63-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00C00204
+ Library srs
+  path: /vendor/lib/soundfx/libsrswrapper.so
+  True Surround HD / SRS Labs
+    UUID: 8a857720-0209-11e2-a9d8-0002a5d5c51b
+    TYPE: 1424f5a0-2457-11e6-9fe0-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00C00204
+ Library balance
+  path: /vendor/lib/soundfx/libbalance.so
+  Balance / Amlogic
+    UUID: 6f33b3a0-578e-11e5-892f-0002a5d5c51b
+    TYPE: 7cb34dc0-242e-11e6-bb63-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00C00204
+ Library avl
+  path: /vendor/lib/soundfx/libavl.so
+  Avl / Amlogic
+    UUID: 08246a2a-b2d3-4621-b804-42c9b478eb9d
+    TYPE: 4a959f5c-e33a-4df2-8c3f-3066f9275edf
+    apiVersion: 00020000
+    flags: 00C00204
+ Library hpeq
+  path: /vendor/lib/soundfx/libhpeqwrapper.so
+  Hpeq / Amlogic
+    UUID: 049754aa-c4cf-439f-897e-37dd0c381120
+    TYPE: ce2c14af-84df-4c36-acf5-87e428ed05fc
+    apiVersion: 00020000
+    flags: 00C00204
+ Library dynamics_processing
+  path: /vendor/lib/soundfx/libdynproc.so
+  Dynamics Processing / The Android Open Source Project
+    UUID: e0e6539b-1781-7261-676f-6d7573696340
+    TYPE: 7261676f-6d75-7369-6364-28e2fd3ac39e
+    apiVersion: 00020000
+    flags: 00000050
+ Library audio_pre_processing
+  path: /vendor/lib/soundfx/libaudiopreprocessing.so
+  (no effects)
+ Library proxy
+  path: /vendor/lib/soundfx/libeffectproxy.so
+  (no effects)
+ Library loudness_enhancer
+  path: /vendor/lib/soundfx/libldnhncr.so
+  Loudness Enhancer / The Android Open Source Project
+    UUID: fa415329-2034-4bea-b5dc-5b381c8d1e2c
+    TYPE: fe3199be-aed0-413f-87bb-11260eb63cf1
+    apiVersion: 00020000
+    flags: 00000008
+ Library downmix
+  path: /vendor/lib/soundfx/libdownmix.so
+  Multichannel Downmix To Stereo / The Android Open Source Project
+    UUID: 93f04452-e4fe-41cc-91f9-e475b6d1d69f
+    TYPE: 381e49cc-a858-4aa2-87f6-e8388e7601b2
+    apiVersion: 00020000
+    flags: 00000008
+ Library visualizer
+  path: /vendor/lib/soundfx/libvisualizer.so
+  Visualizer / The Android Open Source Project
+    UUID: d069d9e0-8329-11df-9168-0002a5d5c51b
+    TYPE: e46b26a0-dddd-11db-8afd-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000008
+ Library reverb
+  path: /vendor/lib/soundfx/libreverbwrapper.so
+  Insert Preset Reverb / NXP Software Ltd.
+    UUID: 172cdf00-a3bc-11df-a72f-0002a5d5c51b
+    TYPE: 47382d60-ddd8-11db-bf3a-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000048
+  Auxiliary Preset Reverb / NXP Software Ltd.
+    UUID: f29a1400-a3bb-11df-8ddc-0002a5d5c51b
+    TYPE: 47382d60-ddd8-11db-bf3a-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000001
+  Insert Environmental Reverb / NXP Software Ltd.
+    UUID: c7a511a0-a3bb-11df-860e-0002a5d5c51b
+    TYPE: c2e5d5f0-94bd-4763-9cac-4e234d06839e
+    apiVersion: 00020000
+    flags: 00000048
+  Auxiliary Environmental Reverb / NXP Software Ltd.
+    UUID: 4a387fc0-8ab3-11df-8bad-0002a5d5c51b
+    TYPE: c2e5d5f0-94bd-4763-9cac-4e234d06839e
+    apiVersion: 00020000
+    flags: 00000001
+ Library bundle
+  path: /vendor/lib/soundfx/libbundlewrapper.so
+  Volume / NXP Software Ltd.
+    UUID: 119341a0-8469-11df-81f9-0002a5d5c51b
+    TYPE: 09e8ede0-ddde-11db-b4f6-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000050
+  Equalizer / NXP Software Ltd.
+    UUID: ce772f20-847d-11df-bb17-0002a5d5c51b
+    TYPE: 0bed4300-ddd6-11db-8f34-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000048
+  Virtualizer / NXP Software Ltd.
+    UUID: 1d4033c0-8557-11df-9f2d-0002a5d5c51b
+    TYPE: 37cc2c00-dddd-11db-8577-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000250
+  Dynamic Bass Boost / NXP Software Ltd.
+    UUID: 8631f300-72e2-11df-b57e-0002a5d5c51b
+    TYPE: 0634f220-ddd4-11db-a0fc-0002a5d5c51b
+    apiVersion: 00020000
+    flags: 00000248
+XML effect configuration partially loaded, skipped 2 elements.
+Clients:
+  pid: 3195
+  pid: 24963
+  pid: 26318
+Notification Clients:
+  pid: 3026
+  pid: 3115
+  pid: 3195
+  pid: 3444
+  pid: 15034
+  pid: 22042
+  pid: 24963
+  pid: 26318
+Global session refs:
+  session   pid count
+     1265  3195     1
+     1361  3195     1
+     1377  3195     1
+     1457  3195     1
+     1473 26318     1
+     1473  3115     1
+Hardware status: 0
+Standby Time mSec: 3000
+mMasterVolume: 1.000000
+mMasterMute: 0
+
+Output thread 0xf0983700, name AudioOut_D, tid 3130, type 0 (MIXER):
+  I/O handle: 13
+  Standby: no
+  Sample rate: 48000 Hz
+  HAL frame count: 1024
+  HAL format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+  HAL buffer size: 4096 bytes
+  Channel count: 2
+  Channel mask: 0x00000003 (front-left, front-right)
+  Processing format: 0x1 (AUDIO_FORMAT_PCM_16_BIT)
+  Processing frame size: 4 bytes
+  Pending config events: none
+  Output device: 0x400 (AUDIO_DEVICE_OUT_AUX_DIGITAL|AUDIO_DEVICE_OUT_HDMI)
+  Input device: 0 (AUDIO_DEVICE_NONE)
+  Audio source: 0 (default)
+  Timestamp stats: n=18603 disc=23 cold=39 nRdy=2 err=24 rate=0.999702 jitterMs(ave=-0.00395174 std=0.290998 min=-127.959 max=8) localSR(47999.8, 3.14198e-09) correctedJitterMs(ave=-0.00395355 std=0.205525 min=-19.2622 max=1.19121)
+  Timestamp corrected: no
+  Normal frame count: 1024
+  Last write occurred (msecs): 23
+  Total writes: 13812
+  Delayed writes: 0
+  Blocked in write: no
+  Suspend count: 0
+  Sink buffer : 0xf1341000
+  Mixer buffer: 0xf1344000
+  Effect buffer: 0xf1359000
+  Fast track availMask=0xfe
+  Standby delay ns=3000000000
+  AudioStreamOut: 0xf132de68 flags 0x2 (AUDIO_OUTPUT_FLAG_PRIMARY)
+  Frames written: 14143488
+  Suspended frames: 0
+  Hal stream dump:
+  Thread throttle time (msecs): 170
+  AudioMixer tracks: 1 2 3 4 5 
+  Master mono: off
+  NormalMixer latency ms: 114.89
+  No FastMixer
+  Stream volumes in dB: 0:0, 1:-18, 2:-18, 3:0, 4:-14, 5:-10, 6:-inf, 7:-10, 8:-10, 9:0, 10:0, 11:0, 12:0
+  Normal mixer raw underrun counters: partial=0 empty=0
+  5 Tracks of which 1 are active
+    T Name Active Client Session S  Flags   Format Chn mask  SRate ST  L dB  R dB  VS dB   Server FrmCnt  FrmRdy F Underruns  Flushed   Latency
+    S    1     no   3195    1377 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009713  38675       0 f         0        0  118.93 k
+    S    2     no   3195    1457 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009600  38400       0 f         0        0  106.52 k
+    S    3     no   3195    1361 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  000135E8  39668       0 f         0        0  109.26 k
+    S    4     no   3195    1265 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  0005EE94  39668       0 f         0        0  119.72 k
+         5    yes  26318    1473 A  0x000 00000001 00000001  44100  3     0     0     0  000FC326  22560   17856 A         0        0  518.89 t
+  1 Effect Chains
+    2 effects for session 0
+	In buffer               Out buffer                 Active tracks:
+	0xf1359000 -> 0xf3bbe000   0xf3bbe000 -> 0xf1359000   0
+	Effect ID 43:
+		Session Status State Engine:
+		00000   000    003   0xf130e500
+		Descriptor:
+		- UUID: d069d9e0-8329-11df-9168-0002a5d5c51b
+		- TYPE: e46b26a0-dddd-11db-8afd-0002a5d5c51b
+		- apiVersion: 0000004D
+		- flags: 00000008 (conn. mode: insert, insert pref: first, volume mgmt: none, input mode: not set, output mode: not set)
+		- name: Visualizer
+		- implementor: The Android Open Source Project
+		- data: int16
+		- Input configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0xf3bbe000 01024   48000    00000003      1 (AUDIO_FORMAT_PCM_16_BIT)
+		- Output configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0xf3bbe000 01024   48000    00000003      1 (AUDIO_FORMAT_PCM_16_BIT)
+		- HAL buffers:
+			In(0xf1359000 -> 0xf3bbe000) InConversion(0xf3b71000) Out(0xf3bbe000 -> 0xf1359000) OutConversion(0xf3b6f000)
+		1 Clients:
+			  Pid Priority Ctrl Locked client server
+			24963        0  yes    yes      0      0
+	Effect ID 35:
+		Session Status State Engine:
+		00000   000    003   0xf130e110
+		Descriptor:
+		- UUID: e0e6539b-1781-7261-676f-6d7573696340
+		- TYPE: 7261676f-6d75-7369-6364-28e2fd3ac39e
+		- apiVersion: 0000004D
+		- flags: 00000050 (conn. mode: insert, insert pref: last, volume mgmt: implements control, input mode: not set, output mode: not set)
+		- name: Dynamics Processing
+		- implementor: The Android Open Source Project
+		- data: float
+		- Input configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0xf3bbe000 01024   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- Output configuration:
+			Buffer     Frames  Smp rate Channels Format
+			0xf3bbe000 01024   48000    00000003      5 (AUDIO_FORMAT_PCM_FLOAT)
+		- HAL buffers:
+			In(0xf1359000 -> 0xf3bbe000) InConversion(nullptr) Out(0xf3bbe000 -> 0xf1359000) OutConversion(nullptr)
+		1 Clients:
+			  Pid Priority Ctrl Locked client server
+			24963        0  yes    yes      0      0
+  Local log:
+   12-01 01:29:55.562 removeTrack_l (0xf1360000) S    0     no   3195    1337 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  0001C200  38400       0 f         0        0  111.15 k
+   12-01 01:29:55.944 AT::add       (0xf1360000) S    0     no   3195    1369 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39668   39668 F         0        0       new
+   12-01 01:29:55.944 removeTrack_l (0xf1360300) S    1     no   3195    1313 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00013242  39201       0 f         0        0  116.17 k
+   12-01 01:29:56.190 AT::remove    (0xf1360c00) S    4     no   3195    1265 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  0005EE94  39668       0 f         0        0  119.72 k
+   12-01 01:29:56.505 AT::remove    (0xf1360900) S    3     no   3195    1361 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009AF4  39668       0 f         0        0  117.58 k
+   12-01 01:29:56.891 AT::remove    (0xf1360000) S    0     no   3195    1369 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009AF4  39668       0 f         0        0  109.94 k
+   12-01 01:29:57.949 AT::add       (0xf1360600) S    2     no   3195    1297 A  0x200 00000001 00000003  48000  1    -6    -6     0  0001C539  38675       0 F         0        0  109.61 k
+   12-01 01:29:58.380 AT::add       (0xf1360300) S    1     no   3195    1377 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  38675   38675 F         0        0       new
+   12-01 01:29:58.381 removeTrack_l (0xf1360000) S    0     no   3195    1369 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009AF4  39668       0 f         0        0  109.94 k
+   12-01 01:29:58.868 AT::remove    (0xf1360600) S    2     no   3195    1297 S  0x600 00000001 00000003  48000  1    -6    -6     0  00025C4C  38675       0 f         0        0  115.03 k
+   12-01 01:29:58.869 AT::add       (0xf1360600) S    2     no   3195    1297 A  0x200 00000001 00000003  48000  1    -6    -6     0  00025C4C  38675       0 F         0        0  115.03 k
+   12-01 01:29:59.298 AT::remove    (0xf1360300) S    1     no   3195    1377 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009713  38675       0 f         0        0  118.93 k
+   12-01 01:29:59.815 AT::remove    (0xf1360600) S    2     no   3195    1297 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  0002F35F  38675       0 f         0        0  107.04 k
+   12-01 01:44:40.191 AT::add       (0xf1360000) S    0     no   3195    1385 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39201   39201 F         0        0       new
+   12-01 01:44:40.193 removeTrack_l (0xf1360600) S    2     no   3195    1297 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  0002F35F  38675       0 f         0        0  107.04 k
+   12-01 01:44:41.196 AT::remove    (0xf1360000) S    0     no   3195    1385 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  107.06 k
+   12-01 01:44:44.691 AT::add       (0xf1360600) S    2     no   3195    1393 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39201   39201 F         0        0       new
+   12-01 01:44:44.695 removeTrack_l (0xf1360000) S    0     no   3195    1385 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  107.06 k
+   12-01 01:44:45.681 AT::remove    (0xf1360600) S    2     no   3195    1393 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  105.63 k
+   12-01 01:45:56.531 AT::add       (0xf1360000) S    0     no   3195    1401 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39201   39201 F         0        0       new
+   12-01 01:45:56.538 removeTrack_l (0xf1360600) S    2     no   3195    1393 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  105.63 k
+   12-01 01:45:57.524 AT::remove    (0xf1360000) S    0     no   3195    1401 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  104.42 k
+   12-01 01:46:07.109 AT::add       (0xf1360600) S    2     no   3195    1409 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39201   39201 F         0        0       new
+   12-01 01:46:07.112 removeTrack_l (0xf1360000) S    0     no   3195    1401 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  104.42 k
+   12-01 01:46:08.097 AT::remove    (0xf1360600) S    2     no   3195    1409 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  100.05 k
+   12-01 01:46:40.876 AT::add       (0xf1360000) S    0     no   3195    1417 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  39201   39201 F         0        0       new
+   12-01 01:46:40.880 removeTrack_l (0xf1360600) S    2     no   3195    1409 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  100.05 k
+   12-01 01:46:41.865 AT::remove    (0xf1360000) S    0     no   3195    1417 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  102.80 k
+   12-01 01:49:17.550 AT::add       (0xf1360600)      2     no  26239    1449 A  0x000 00000001 00000001  44100  3     0     0     0  00000000  22560       0 f         0        0       new
+   12-01 01:49:20.530 AT::remove    (0xf1360600)      2     no  26239    1449 T  0x601 00000001 00000001  44100  3     0     0     0  0001E16C  22560       0 f       944    20679  103.26 k
+   12-01 01:49:20.530 removeTrack_l (0xf1360600)      2     no  26239    1449 T  0x601 00000001 00000001  44100  3     0     0     0  0001E16C  22560       0 f       944    20679  103.26 k
+   12-01 01:49:21.513 AT::add       (0xf1360900) S    3     no   3195    1361 A  0x200 00000001 00000003  48000  1    -6    -6     0  00009AF4  39668       0 F         0        0  117.58 k
+   12-01 01:49:22.328 AT::add       (0xf1360600) S    2     no   3195    1457 A  0x000 00000001 00000003  48000  1    -6    -6     0  00000000  38400   38400 F         0        0       new
+   12-01 01:49:22.329 removeTrack_l (0xf1360000) S    0     no   3195    1417 T  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009921  39201       0 f         0        0  102.80 k
+   12-01 01:49:22.454 AT::remove    (0xf1360900) S    3     no   3195    1361 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  000135E8  39668       0 f         0        0  109.26 k
+   12-01 01:49:23.257 AT::remove    (0xf1360600) S    2     no   3195    1457 S  0x600 00000001 00000003  48000  1  -inf  -inf     0  00009600  38400       0 f         0        0  106.52 k
+   12-01 01:49:25.262 AT::add       (0xf1360000)      0     no  26275    1465 A  0x000 00000001 00000001  44100  3     0     0     0  00000000  22560       0 f         0        0       new
+   12-01 01:49:39.027 AT::add       (0xf1360f00)      5     no  26318    1473 A  0x000 00000001 00000001  44100  3     0     0     0  00000000  22560       0 f         0        0       new
+   12-01 01:49:45.326 AT::remove    (0xf1360000)      0     no  26275    1465 T  0x601 00000001 00000001  44100  3     0     0     0  000D6C20  22560       0 f       944    13152  117.01 k
+   12-01 01:49:45.326 removeTrack_l (0xf1360000)      0     no  26275    1465 T  0x601 00000001 00000001  44100  3     0     0     0  000D6C20  22560       0 f       944    13152  117.01 k
+
+AML primary audio hal:
+[AML_HAL]
+[AML_HAL]---------------------input port description cnt: [1]--------------
+[AML_HAL]  input port type: [0]PCM_SYSTEM
+[AML_HAL]      Channel       :          2     | Format    :        0x1
+[AML_HAL]      FrameCnt      :        384     | data size :       1536 Byte
+[AML_HAL]      is_hwsync     :          0     | rbuf size :       6144 Byte
+[AML_HAL]---------------------output port description----------------------
+[AML_HAL]      Channel       :          2     | Format    :        0x1
+[AML_HAL]      FrameCnt      :        384     | data size :       1536 Byte
+
+USB audio module:
+  No output streams.
+
+  No input streams.
+
+Reroute submix audio module:
+ route[0] rate in=0 out=0, addr=[]
+ route[1] rate in=0 out=0, addr=[]
+ route[2] rate in=0 out=0, addr=[]
+ route[3] rate in=0 out=0, addr=[]
+ route[4] rate in=0 out=0, addr=[]
+ route[5] rate in=0 out=0, addr=[]
+ route[6] rate in=0 out=0, addr=[]
+ route[7] rate in=0 out=0, addr=[]
+ route[8] rate in=0 out=0, addr=[]
+ route[9] rate in=48000 out=48000, addr=[]

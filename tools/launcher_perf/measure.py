@@ -205,7 +205,10 @@ def parse_audio_flinger(dump):
             continue
         if cols is not None:
             parts = l.split()
-            if len(parts) >= len(cols) - 1 and parts and parts[0] in ("S", "F", "P", "T", "R", "A") and len(parts) > 2:
+            # у дорожек без типа (не fast) колонка T пуста: строка начинается с имени дорожки (число)
+            if parts and parts[0].isdigit():
+                parts = [""] + parts
+            if len(parts) > 2 and (parts[0] == "" or len(parts[0]) == 1):
                 try:
                     row = dict(zip(cols, parts))
                     cur["tracks"].append({
@@ -218,6 +221,20 @@ def parse_audio_flinger(dump):
             if l.strip() == "" or not l.startswith(" "):
                 cols = None
     return threads
+
+
+def parse_media_player_sessions(dump):
+    """`dumpsys media.player` -> {pid клиента: [audio session id]} (MediaPlayer приложения -> его дорожки)."""
+    res, pid = {}, None
+    for l in dump.splitlines():
+        m = re.match(r"\s+pid\((\d+)\)", l)
+        if m:
+            pid = int(m.group(1))
+            continue
+        m = re.search(r"session Id\((\d+)\)", l)
+        if m and pid is not None:
+            res.setdefault(pid, []).append(int(m.group(1)))
+    return res
 
 
 def underrun_count(threads, session=None):
@@ -328,8 +345,15 @@ def measure_idle(adb, package, seconds=60, runs=5, warmup=1, sleep=time.sleep):
     return {"runs": res, "median_share": median(res)}
 
 
-def underrun_snapshot(adb, session=None):
-    return underrun_count(parse_audio_flinger(adb.shell("dumpsys media.audio_flinger", timeout=30)), session)
+def underrun_snapshot(adb, session=None, pids=()):
+    """(метод, значение). session None и pids заданы — session id берётся из `dumpsys media.player` по pid клиента."""
+    if session is None and pids:
+        sess = parse_media_player_sessions(adb.shell("dumpsys media.player", timeout=30))
+        found = [x for p in pids for x in sess.get(p, [])]
+        session = found[0] if found else None
+    th = parse_audio_flinger(adb.shell("dumpsys media.audio_flinger", timeout=30))
+    method, value = underrun_count(th, session)
+    return method, value, session
 
 
 def main(argv=None):
@@ -361,11 +385,12 @@ def main(argv=None):
     if a.what in ("idle", "all"):
         res["idle"] = measure_idle(adb, a.package, runs=a.runs)
     if a.what == "underrun":
-        before = underrun_snapshot(adb, a.session)
+        pids = list(find_pids(adb, a.package).values())
+        before = underrun_snapshot(adb, a.session, pids)
         if keys:
             nav_scenario.run(adb, keys)
-        after = underrun_snapshot(adb, a.session)
-        res["underrun"] = {"method": after[0], "delta": after[1] - before[1]}
+        after = underrun_snapshot(adb, a.session, pids)
+        res["underrun"] = {"method": after[0], "session": after[2], "delta": after[1] - before[1]}
     text = json.dumps(res, ensure_ascii=False, indent=1)
     if a.out:
         Path(a.out).write_text(text + "\n", encoding="utf-8")

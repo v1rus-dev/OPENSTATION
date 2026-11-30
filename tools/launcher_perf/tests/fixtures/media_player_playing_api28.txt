@@ -1,0 +1,38 @@
+ Client
+  pid(26318), connId(6), status(0), looping(false)
+ AmNuPlayer
+  state(5), atEOS(0), looping(0), autoLoop(0)
+  mime(audio/raw)
+    decoder(OMX.google.raw.decoder)
+ AudioOutput
+  stream type(3), left - right volume(1.000000, 1.000000)
+  msec per frame(0.022676), latency (553)
+  aux effect id(0), send level (0.000000)
+ AudioTrack::dump
+  status(0), state(0), session Id(1473), flags(0)
+  stream type(3), left - right volume(1.000000, 1.000000)
+  format(0x1), channel mask(0x1), channel count(1)
+  sample rate(44100), original sample rate(44100), speed(1.000000)
+  frame count(22560), req. frame count(22560)
+  notif. frame count(7520), req. notif. frame count(0), req. notif. per buff(0)
+  latency (553), selected device Id(0), routed device Id(108)
+  output(13) AF latency (42) AF frame count(1024) AF SampleRate(48000)
+
+ 14 registered handlers:
+  14: <stale>
+  21: <stale>
+  22: <stale>
+  23: NU-AmNuPlayer: 28 messages processed
+  24: MediaClock: 0 messages processed
+  25: AmNuPlayerDriver Looper: 14 messages processed
+  26: NU-GenericSource: 30 messages processed
+  27: generic: 15 messages processed
+  28: NU-NuPlayerRenderer: 324 messages processed
+  29: NuPlayerRenderer: 162 messages processed
+  30: NU-NuPlayerDecoder1635083342: 414 messages processed
+  31: NPDecoder: 207 messages processed
+  32: NPDecoder-CL: 210 messages processed
+  33: NPDecoder-CL: 286 messages processed
+ No media recorder client
+
+ Files opened and/or mapped:
