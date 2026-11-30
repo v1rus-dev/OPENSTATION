@@ -106,11 +106,13 @@
   - (AC-10, AC-11)
 
 ## T-5 — Переходный роутер в `main.cpp`
+- status: done (R3)
 - after: T-4
 - files:
   - `daemon/src/main.cpp` (создание `Router`, цепочки, портов; три временных маршрута вокруг старой лямбды)
   - `daemon/src/web/http_ws_server.{hpp,cpp}` (удаление перегрузки `ApiHandler` и `LegacyLambdaRouter`)
   - `daemon/tests/legacy_chain_it.cpp` (new)
+  - `daemon/src/api/legacy_chain.hpp` (new, фактически: `ChainRequestRouter` — адаптер `IRequestRouter` над Router+Chain, общий для `main.cpp` и теста)
   - `tools/api_baseline/m1_e2e.sh` (проверки цепочки)
 - acceptance:
   - THE SYSTEM SHALL обслуживать все legacy-маршруты через `Router` тремя временными `RouteSpec`: exact `POST /api/apps/install` (160 МБ, `body_file`), exact `POST /api/bootanim/upload` (24 МБ), prefix `/api/` (2 МБ), все со `scope=admin`, вызывающими прежнюю лямбду без изменений
@@ -125,6 +127,7 @@
   - (AC-13 loopback-часть)
 
 ## T-6 — Миграция, шаг 1: именованные функции в `main.cpp`
+- status: done (R3)
 - after: T-5
 - files:
   - `daemon/src/main.cpp`
@@ -138,6 +141,7 @@
   - (AC-9, шаг 1 трёхшаговой миграции §2)
 
 ## T-7 — Миграция, шаг 2: таблица роутера вместо if-цепочки
+- status: done (R3)
 - after: T-6
 - files:
   - `daemon/src/main.cpp`
