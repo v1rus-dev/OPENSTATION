@@ -458,6 +458,7 @@
   - локальный прогон эквивалентных команд CI
   - тест-подмена: сборка с `-DOPENSTATION_SIM=ON` проваливает release-проверку; отсутствие `strings` проваливает её; сборка с `-DOPENSTATION_VENDOR_ROOT=…` у `openstationd` (подмена) проваливает проверку тестового корня
   - (satisfies Constraints спецификации)
+- status: done
 
 ## T-15 — Документация и спецификация
 - after: T-13
