@@ -6,6 +6,11 @@ junit = "4.13.2"
 # Пины одобрены: coroutines — plan.md §2 / OD-1, org.json — OD-5 (только testImplementation, JVM-тесты разбора JSON).
 coroutines = "1.11.0"
 org-json = "20260814"
+# Compose (OD-2; ограничение по дате снято владельцем 2026-12-01), Robolectric — для Compose UI-тестов.
+compose-bom = "2026.11.01"
+activity-compose = "1.13.0"
+robolectric = "4.18.1"
+androidx-test-core = "1.7.0"
 
 [libraries]
 junit = { module = "junit:junit", version.ref = "junit" }
@@ -14,11 +19,22 @@ kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-t
 # Реализация org.json для JVM-тестов: в android.jar методы — заглушки.
 org-json = { module = "org.json:json", version.ref = "org-json" }
 
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-foundation = { module = "androidx.compose.foundation:foundation" }
+androidx-compose-runtime = { module = "androidx.compose.runtime:runtime" }
+androidx-compose-animation = { module = "androidx.compose.animation:animation" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity-compose" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidx-test-core" }
+
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 android-library = { id = "com.android.library", version.ref = "agp" }
 # KGP задаётся явно: без этого AGP 9.x по POM тянет 2.2.10 (stack-spike.md, находка 4).
 # Встроенный Kotlin AGP 9 плагин не применяет; объявление нужно только ради версии в classpath.
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
-# Compose-компилятор объявлен, но не применяется до T-10 (OD-2: Compose не раньше 2026-12-03).
+# Compose-компилятор: применяется в :design и :app (T-10).
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

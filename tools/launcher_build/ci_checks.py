@@ -31,6 +31,11 @@ def _perf_tests():
     return rc or subprocess.call([sys.executable, "tools/launcher_perf/daemon_stub.py", "--self-test"], cwd=ROOT)
 
 
+def _nav_tests():
+    # Тесты инструментов каталога/навигации (T-10, T-12); устройств не требуют.
+    return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tools/launcher_nav/tests", "-t", "."], cwd=ROOT)
+
+
 CHECKS = [
     ("isolation", lambda: check_isolation.main([])),
     # daemon-contract.md есть (T-2): его отсутствие или несверенные UDP-команды/ключи — ошибка.
@@ -42,6 +47,7 @@ CHECKS = [
     ("dex", _dex),
     ("unittest", _unittests),
     ("launcher_perf", _perf_tests),
+    ("launcher_nav", _nav_tests),
 ]
 
 

@@ -1,0 +1,22 @@
+package com.openstation.launcher.catalog
+
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Список id в debug-ресурсе (его читает `shots.py`) совпадает с реестром записей; id уникальны. */
+class CatalogEntriesTest {
+    @Test fun resourceListMatchesRegistry() {
+        val file = generateSequence(File(System.getProperty("user.dir"))) { it.parentFile }
+            .map { File(it, "app/src/debug/res/raw/catalog_entries.txt") }.first { it.isFile }
+        val listed = file.readLines().map { it.trim() }.filter { it.isNotEmpty() }
+        assertEquals(CatalogEntries.all.map { it.id }, listed)
+    }
+
+    @Test fun idsAreUnique() {
+        val ids = CatalogEntries.all.map { it.id }
+        assertEquals(ids.toSet().size, ids.size)
+        assertTrue(ids.all { it.matches(Regex("[a-z0-9-]+")) })
+    }
+}

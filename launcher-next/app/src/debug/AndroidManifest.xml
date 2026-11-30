@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Только debug и не экспортируется (AC-106, AC-143): запуск — `adb root` + am start либо run-as. -->
+        <activity
+            android:name=".catalog.CatalogActivity"
+            android:exported="false"
+            android:theme="@style/Theme.OpenStationLauncher" />
+    </application>
+</manifest>

@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
 }
 
 android {
@@ -39,6 +40,10 @@ android {
             proguardFiles("proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
     }
 
     lint {
@@ -87,7 +92,16 @@ dependencies {
     // Только во время выполнения: :app не видит классы :player на этапе компиляции (AC-103, check_modules.py).
     runtimeOnly(project(":player"))
 
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.activity.compose)
+
     testImplementation(libs.junit)
+    testImplementation(platform(libs.androidx.compose.bom))
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.test.core)
+    testImplementation(libs.kotlinx.coroutines.test)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
     // Реализация org.json для JVM-тестов (в android.jar методы — заглушки); OD-5.
     testImplementation(libs.org.json)
 }

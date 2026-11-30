@@ -1,16 +1,32 @@
 package com.openstation.launcher
 
-import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.openstation.launcher.app.Destination
+import com.openstation.launcher.app.IntentRouter
+import com.openstation.launcher.app.LauncherApp
 
 /**
- * Заглушка L0 (T-4): пустой экран. Compose и ComponentActivity подключаются в T-10 (OD-2: не раньше 2026-12-03);
- * здесь — платформенная Activity, чтобы не тянуть неодобренных зависимостей.
+ * Единственная Activity лаунчера. Экран выбирается только по имени компонента-алиаса ([IntentRouter]); extras
+ * входящего Intent не читаются (AC-143).
  */
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
+    private var destination by mutableStateOf(Destination.HOME)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(TextView(this).apply { setText(R.string.stub_title) })
+        destination = IntentRouter.route(intent)
+        setContent { LauncherApp(destination) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        destination = IntentRouter.route(intent)
     }
 }
