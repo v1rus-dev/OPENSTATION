@@ -25,6 +25,8 @@
 - [x] T-13 — `m0-deltas.json` (проверка), эмуляторный e2e
 - [x] T-14 — CI и release-проверки (включая проверку тестового vendor-корня)
 - [x] T-15 — Документация и спецификация
+- [x] Quality gate (2026-11-30, экономный /finalize: один ревьюер Sonnet, без панели) — PASS: 0 BLOCK / 0 MAJOR / 4 MINOR, код не менялся. Открыт MINOR-1 (ждёт решения владельца): завершение старого сторожа `rc_local` по «листу» может выбрать подоболочку `$(...)` (~1% на цикл фазы B) — тогда `adbTcpResidual=false`, а TCP 5555 живёт до перезагрузки.
+- [x] Acceptance gate (2026-11-30, test-runner) — PASS: host ctest 42/44 (только известные падения ниже), Python 37+23 OK, лаунчер 50/50 unit + assembleDebug, release arm64 `check_release_binary.py` OK, `m0_e2e.sh --skip-perf` 68/68, replay `--deltas` 0 расхождений.
 
 ## Pre-existing test failures (tracked)
 Подтверждено на чистом `a78d326` (worktree, ASan+UBSan, host): падают независимо от M0, не чинятся в M0.
