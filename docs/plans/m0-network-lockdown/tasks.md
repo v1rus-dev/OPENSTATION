@@ -355,6 +355,7 @@
 
 ## T-10 — OTA с форка
 - after: T-7b
+- status: done (0e245a8)
 - files:
   - `daemon/src/config.{hpp,cpp}`
   - `daemon/src/main.cpp` (`repoTrusted`)
@@ -372,6 +373,7 @@
 
 ## T-12a — Уведомление после обновления: часть демона
 - after: T-10
+- status: done (0e245a8); AC-8 для станций без ТВ и HPD — только HW-4/SAMPLES-1
 - files:
   - `daemon/src/main.cpp` (`upgradeNotice`, LED-замок, фраза, HPD-детекция ТВ)
   - `daemon/src/hw/led_glyphs_m0.hpp`
