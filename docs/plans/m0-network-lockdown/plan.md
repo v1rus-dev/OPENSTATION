@@ -149,7 +149,7 @@ review_blockers: []
 - **Миграции** — функция `run_security_migrations(DaemonConfig&, bool is_upgrade) -> std::vector<std::string> applied`:
   - выполняются только при `is_upgrade`;
   - каждая идемпотентна по наличию id в `security.migrations`;
-  - список: `agent_mode_reset_v1`, `system_prompt_default_v1`, `wyoming_disable_v1`, `ota_repo_fork_v1` (каждая задача добавляет свой id в `security_migration_ids()` вместе с самой миграцией; в T-5 — первые два);
+  - список: `agent_mode_reset_v1`, `system_prompt_default_v1`, `wifi_adb_reset_v1` (добавлена по итогам T-6, реализуется в T-8), `wyoming_disable_v1`, `ota_repo_fork_v1` (каждая задача добавляет свой id в `security_migration_ids()` вместе с самой миграцией; в T-5 — первые два);
   - `system_prompt_default_v1`: если `assistant.systemPrompt` (после trim) побайтово равен старому дефолту демона из `a78d326` («полный root-доступ» / `shell_exec`) или старому тексту пресета «universal» лаунчера (`AssistantPersonalities.kt`, менялся только он) — заменяется новым дефолтом / новым текстом пресета (таблица точных строк в `config.cpp`); кастомизированный промпт не трогается; `rc_local_adb_gate_v1` вызывается отдельно (§5a: требует файловой системы и отметки только при успехе).
 - **Порядок в `main()` после `cfg.load()`:**
   1. Миграция секретов (§7).

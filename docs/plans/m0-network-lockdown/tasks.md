@@ -225,6 +225,7 @@
   - AND mDNS не анонсирует `_http._tcp`; `_wyoming._tcp` — только при `wyoming.enabled`; `_adb._tcp` — только при `wifi_adb_enabled` (`update_adb_port` получает 0 при выключенном)
   - AND на свежей установке `wyoming.enabled=false`
   - AND при обновлении миграция `wyoming_disable_v1` выключает Wyoming один раз
+  - AND при обновлении миграция `wifi_adb_reset_v1` один раз сбрасывает сохранённый `network.wifiAdbEnabled=true` в `false` (AC-4, добавлено по итогам T-6); на свежей установке id записывается без действия; после ручного включения повторный старт флаг не трогает; покрыто `upgrade_detection_test`
   - AND `wyoming_handshake_test` не зависит от дефолта (`cfg.enabled=true` выставлен явно, `:39`)
   - AND инвентаризация внутренних клиентов 8080 (спотер `127.0.0.1`, web_ui — относительные URL, `media_receivers`, лаунчер; скрипты репозитория `adb forward … 8080` не используют) подтверждает, что ни один не использует LAN-IP и не шлёт чужой `Host`; результат в `progress.md`
   - AND в `m0-deltas.json` добавлена запись `wyoming.enabled` с ссылкой на AC-5
