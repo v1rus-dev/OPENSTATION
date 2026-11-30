@@ -37,7 +37,13 @@
   "ota.components.*.localSha8",
   "audio.engine.agcGain",
   "audio.engine.noiseFloor",
-  "hardware.lux"
+  "hardware.lux",
+  "audio.volumePercent",
+  "config.audio.headphoneVolume",
+  "config.audio.tweetersVolume",
+  "config.audio.wooferVolume",
+  "config.location.lat",
+  "config.location.lon"
  ],
  "per_route": {
   "get_ota_status": [
@@ -64,6 +70,9 @@
    "forecast",
    "provider",
    "stationLocation"
+  ],
+  "get_apps": [
+   "apps"
   ]
  },
  "unstable": {},
@@ -71,7 +80,9 @@
   "Baseline precondition: network.wifiAdbEnabled=false was set via POST /api/config on a fresh default config, because with the default (true) the WiFiADB watchdog drops adb in the emulator (spike learning). Everything else is default; sim_mode removed.",
   "ota.* / get_ota_status: fields derived from the remote manifest on GitHub (versions, sha, size, changelog, state) and from the local binary hash (localSha8, changes with every rebuild) are masked.",
   "get_weather / lastWeather.*: depend on wttr.in and IP geolocation; content fields are masked, key presence and ok flag are still compared.",
-  "get_apps and audio.mixer.cardId describe the AVD os28 image and are NOT masked: the baseline is bound to that AVD.",
-  "audio.engine.agcGain/noiseFloor and hardware.lux are adaptive/sensor values that drift between captures."
+  "audio.engine.agcGain/noiseFloor and hardware.lux are adaptive/sensor values that drift between captures.",
+  "get_apps: the list is the launcher's app cache (POST /api/apps/cache) and is empty/short right after a daemon restart; contents masked, key presence compared. audio.mixer.cardId describes the AVD and is NOT masked.",
+  "Volumes (audio.volumePercent, config.audio.*Volume) follow the emulator's audio state and differ between fresh starts; config.location.lat/lon come from IP geolocation. Found in T-2b by restarting the daemon: replay after a restart must be stable.",
+  "capture.py and replay.py issue a warm-up GET /api/weather?silent=1 first so that status.lastWeather exists after a restart."
  ]
 }

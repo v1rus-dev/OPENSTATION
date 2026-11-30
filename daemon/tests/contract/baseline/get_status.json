@@ -78,7 +78,7 @@
     "hwRevision": 0
    },
    "volumeMaxSteps": 15,
-   "volumePercent": 33
+   "volumePercent": "<volatile>"
   },
   "autonomous": true,
   "bluetooth": {
@@ -146,7 +146,7 @@
     ],
     "eqPreset": "balanced",
     "headphoneTrim": 0,
-    "headphoneVolume": 129,
+    "headphoneVolume": "<volatile>",
     "loopbackChannel": 8,
     "loopbackEnable": true,
     "micMuted": false,
@@ -160,11 +160,11 @@
     "tweetersDrc": true,
     "tweetersEq": true,
     "tweetersTrim": 0,
-    "tweetersVolume": 185,
+    "tweetersVolume": "<volatile>",
     "wooferDrc": true,
     "wooferEq": true,
     "wooferTrim": 0,
-    "wooferVolume": 185
+    "wooferVolume": "<volatile>"
    },
    "deviceHostname": "station-max",
    "homeAssistant": {
@@ -211,8 +211,8 @@
    "location": {
     "autoDetect": true,
     "city": "",
-    "lat": 52.2298,
-    "lon": 21.0118,
+    "lat": "<volatile>",
+    "lon": "<volatile>",
     "resolvedCity": "<volatile>",
     "resolvedCountry": "<volatile>",
     "resolvedEpoch": "<volatile>"

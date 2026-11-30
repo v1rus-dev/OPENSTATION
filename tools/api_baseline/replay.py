@@ -72,6 +72,7 @@ def main(argv=None):
         cur = load_dir(a.from_dir)
     else:
         cur = {}
+        cap.warm_up(a.target)
         for route in cap.baseline_routes():
             if route["route_id"] in cfg["unstable"]:
                 continue

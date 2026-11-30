@@ -74,6 +74,11 @@ def snapshot(target, route):
             "content_type": ctype.split(";")[0].strip(), "body": decode(raw)}
 
 
+def warm_up(target):
+    """status.lastWeather only exists after one weather request; make capture/replay order-independent."""
+    request(target, "GET", "/api/weather", "silent=1")
+
+
 def smoke(target, wait):
     """Daemon must answer /api/status and have been up >= MIN_UPTIME_SEC (its own uptimeSec)."""
     deadline = time.time() + wait
@@ -101,6 +106,7 @@ def main(argv=None):
     ap.add_argument("--wait-smoke", type=int, default=0, help="wait up to N s for the 60 s smoke")
     a = ap.parse_args(argv)
     up = smoke(a.target, a.wait_smoke)
+    warm_up(a.target)
     cfg = nl.load_config(a.normalize)
     os.makedirs(a.out, exist_ok=True)
     n = 0
