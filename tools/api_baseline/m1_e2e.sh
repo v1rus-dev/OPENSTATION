@@ -83,6 +83,24 @@ if [ "$EXPECT_ANON" = "1" ]; then
     eq "GET /api/plugins -> 200" "$(code $URL/api/plugins)" "200"
     eq "GET /api/music/provider -> 200 (spotify handler)" "$(code $URL/api/music/provider)" "200"
     eq "PUT /api/config -> 404 (method mismatch is no route)" "$(code -X PUT -d '{}' $URL/api/config)" "404"
+    # T-8a/T-8b: one non-mutating request per domain moved to api/legacy/<domain>_routes.cpp (the replay covers only 15
+    # GET routes). Status code plus response shape; error paths are used where the success path would change state.
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" $URL/api/logs)"
+    eq "status_config: GET /api/logs -> 200 {logs:[...]}" "$(echo "$R" | head -n1 | jget 'type(d["logs"]).__name__') $(echo "$R" | tail -n1)" "list 200"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" $URL/api/system/wifi_adb)"
+    eq "setup_system: GET /api/system/wifi_adb -> 200 {ok:true,wifiAdb:{}}" "$(echo "$R" | head -n1 | jget 'd["ok"], type(d["wifiAdb"]).__name__') $(echo "$R" | tail -n1)" "(True, 'dict') 200"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/apps/launch)"
+    eq "ota_apps_plugins: POST /api/apps/launch {} -> 400 missing package" "$(echo "$R" | head -n1 | jget 'd["error"]') $(echo "$R" | tail -n1)" "missing package 400"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/misc/flash)"
+    eq "device_misc: POST /api/misc/flash {} -> 400 confirmation required" "$(echo "$R" | head -n1 | jget 'd["ok"], d["error"]') $(echo "$R" | tail -n1)" "(False, 'explicit user confirmation required') 400"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/audio/route)"
+    eq "music_audio: POST /api/audio/route {} -> 400 missing route" "$(echo "$R" | head -n1 | jget 'd["error"]') $(echo "$R" | tail -n1)" "missing route 400"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/assistant/text)"
+    eq "assistant: POST /api/assistant/text {} -> 400 missing text" "$(echo "$R" | head -n1 | jget 'd["error"]') $(echo "$R" | tail -n1)" "missing text 400"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d 'x' $URL/api/timers)"
+    eq "assistant: POST /api/timers (invalid JSON) -> 400" "$(echo "$R" | head -n1 | jget 'd["error"]') $(echo "$R" | tail -n1)" "invalid json 400"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/remote/text)"
+    eq "input_bt: POST /api/remote/text {} -> 400 missing text" "$(echo "$R" | head -n1 | jget 'd["error"]') $(echo "$R" | tail -n1)" "missing text 400"
 fi
 if [ "$EXPECT_ANON" = "1" ]; then
     APK="$REPO/firmware/OpenStationIME.apk"

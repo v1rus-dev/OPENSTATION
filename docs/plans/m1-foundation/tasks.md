@@ -162,6 +162,7 @@
   - (AC-9, AC-12)
 
 ## T-8a — Миграция, шаг 3 (часть 1): домены `status_config`, `setup_system`, `ota_apps_plugins`
+- status: done (R4)
 - after: T-7
 - files:
   - `daemon/src/api/legacy/{status_config,setup_system,ota_apps_plugins}_{routes.cpp,deps.hpp}` (new)
@@ -178,6 +179,7 @@
   - (шаг 3 трёхшаговой миграции §2; AC-9)
 
 ## T-8b — Миграция, шаг 3 (часть 2): домены `device_misc`, `music_audio`, `assistant`, `input_bt`
+- status: done (R4)
 - after: T-8a
 - files:
   - `daemon/src/api/legacy/{device_misc,music_audio,assistant,input_bt}_{routes.cpp,deps.hpp}` (new)
