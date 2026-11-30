@@ -88,4 +88,6 @@ dependencies {
     runtimeOnly(project(":player"))
 
     testImplementation(libs.junit)
+    // Реализация org.json для JVM-тестов (в android.jar методы — заглушки); OD-5.
+    testImplementation(libs.org.json)
 }
