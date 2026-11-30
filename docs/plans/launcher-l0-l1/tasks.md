@@ -99,7 +99,7 @@
 - check: DoD + `check_modules.py`
 
 ## T-7 — `DaemonClient`, `StationStateSource`, разбор UDP (AC-104)
-- after: T-6, T-2; разбор JSON в тестах — после решения OD-5
+- after: T-6, T-2; OD-5 закрыт (одобрено 2026-11-30)
 - files: `launcher-next/daemon/src/main/java/com/openstation/launcher/daemon/{DaemonEndpoints,DaemonClient,DaemonResult,AuthHeaderProvider,StationStateSource,StationState,UdpCommandParser,UdpEvent,UdpEventReceiver,LiveOrbState,StationCapabilities,LocalNetworkAddress}.kt` (три последних — копии из `launcher/` без визуальных стилей, в пакете `daemon`), тесты `{DaemonClientTest,UdpCommandParserTest,StationStateSourceTest,LiveOrbStateTest}.kt`, `libs.versions.toml` (`kotlinx-coroutines-android`, `kotlinx-coroutines-test` — OD-1, `org.json:json` — только при одобрении OD-5)
 - acceptance:
   - THE SYSTEM SHALL иметь типизированный метод на каждый путь `daemon-contract.md`; хост, порты, таймауты, лимит ответа — только в `DaemonEndpoints`

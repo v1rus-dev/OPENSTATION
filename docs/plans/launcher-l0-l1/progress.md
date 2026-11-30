@@ -7,7 +7,7 @@
 Зависимости: T-0 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10 → [P3] → T-11 → … → T-18; параллельно T-1 → T-2 → T-3 → T-P3. Запуски: LR0 (T-0) · LR1 (T-1, T-2) · LR2 (T-3, T-P3) · LR3 (T-4) · LR4 (T-5, после коммита M1 T-14) · LR5 (T-6, T-7) · LR6 (T-8, T-9) · LR7 (T-10) · LR8 (T-11, T-12) · LR9 (T-13, T-14) · LR10 (T-15) · LR11 (T-16) · LR12 (T-17) · LR13 (T-18).
 
 ### L0 — основание
-- [ ] T-0 — Спайк сборочного стека (связка A/B), `stack-spike.md`
+- [x] T-0 — Спайк сборочного стека (связка A/B), `stack-spike.md` — выбрана A (2026-11-30)
 - [ ] T-1 — Инструменты замеров и эмуляция демона
 - [ ] T-2 — Baseline старого лаунчера и контракт демона (AC-101) — Mi Box после IP (OD-4)
 - [ ] T-3 — Матрица паритета (AC-142)
@@ -44,12 +44,14 @@
 - [x] OD-2 — `compose-bom 2026.11.01`, Compose в репозитории не раньше 2026-12-03 — одобрено 2026-11-30
 - [ ] OD-3 — утверждение дизайна L1 (P3); макеты заказаны в Open Design
 - [x] OD-4 — Mi Box 4 по adb для замеров — разрешено 2026-11-30; IP — ждём; без перепрошивки и смены системных настроек
-- [ ] OD-5 — `org.json:json:20260814` (testImplementation) — рекомендация: одобрить; запасной — свой разборщик в `:daemon`
-- [ ] OD-6 — только при провале спайка T-0
+- [x] OD-5 — `org.json:json:20260814` только как testImplementation — одобрено 2026-11-30
+- [x] OD-6 — не понадобился: спайк T-0 выбрал связку A
 
 ## Журнал заморозки `launcher/`
 
 Коммит заморозки: — (фиксирует T-4). Каждая последующая правка `launcher/`: хеш · причина (критичное исправление / задача платформенной вехи) · нужен ли перенос в `launcher-next/`.
 
 ## Learnings
+
+- T-0 (2026-11-30): выбрана связка A — AGP 9.5.1, Gradle 9.9.1, KGP/compose-плагин 2.4.21 (явно; `buildEnvironment`: `2.2.10 -> 2.4.21`), `compileSdk { version = release(37) { minorApiLevel = 1 } }`. Все 5 критериев выполнены: сборка + unit + lintDebug зелёные на JDK 21/target 17, предупреждений Gradle/KGP/AGP нет (`--warning-mode all`), флаг подавления compileSdk 37.1 не нужен, чистая сборка 18 с (B — 24 с), release APK 713 268 Б (debug 10,3 МБ), release с R8 в временном AVD API 28 (порт 5584; `os28` не трогали): test tag найден, `FATAL`/`VerifyError` нет, `Log.d` вырезан. Для T-4/T-5: `-dontwarn androidx.window.extensions.**`/`sidecar.**` (R8 AGP 9), `lint disable ExpiredTargetSdkVersion` (targetSdk 28), ТВ-атрибуты манифеста (banner, touchscreen/leanback required=false). Подробности — `stack-spike.md`.
 
