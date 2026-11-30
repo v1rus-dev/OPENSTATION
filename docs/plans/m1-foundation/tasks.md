@@ -244,6 +244,7 @@
 
 ## T-12a — `IConn`, единственный писатель, очередь клиента, адаптер legacy WS (host-only)
 - after: T-11
+- status: done (R6)
 - files:
   - `daemon/src/web/{conn.hpp,plain_conn.cpp,ws_queue.hpp,ws_queue.cpp,ws_bus_adapter.hpp,ws_bus_adapter.cpp}` (new)
   - `daemon/src/web/http_ws_server.{hpp,cpp}` (поток соединения: `poll({fd, eventfd})`, удаление `broadcast_ws_frame`/`send_mu` при сохранении временных `broadcast_ws_text/audio` как обёрток над адаптером до T-12b)

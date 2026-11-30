@@ -127,6 +127,10 @@ if(ANDROID)
         src/plugins/plugin_manager.cpp
         src/plugins/dsp_plugin.cpp
         src/web/http_ws_server.cpp
+        src/web/plain_conn.cpp
+        src/web/ws_queue.cpp
+        src/web/ws_bus_adapter.cpp
+        src/core/event_bus.cpp
         src/api/router.cpp
         src/api/scope_predicates.cpp
         src/api/middleware/host_check.cpp
@@ -302,9 +306,12 @@ if(OPENSTATION_BUILD_TESTS)
         find_package(Threads REQUIRED)
         target_link_libraries(timer_manager_test PRIVATE Threads::Threads)
 
+        set(OPENSTATION_WS_SOURCES
+            src/web/http_ws_server.cpp src/web/plain_conn.cpp src/web/ws_queue.cpp src/web/ws_bus_adapter.cpp
+            src/core/event_bus.cpp)
         openstation_add_test(http_bind_test
             tests/http_bind_test.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             src/api/middleware/host_check.cpp
         )
         add_dependencies(http_bind_test web_assets_gen)
@@ -331,7 +338,7 @@ if(OPENSTATION_BUILD_TESTS)
         # scripts/check_release_binary.py forbids its marker in release binaries).
         openstation_add_test(http_server_router_it
             tests/http_server_router_it.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             ${OPENSTATION_API_SOURCES}
         )
         add_dependencies(http_server_router_it web_assets_gen legacy_route_table_gen)
@@ -341,7 +348,7 @@ if(OPENSTATION_BUILD_TESTS)
 
         openstation_add_test(legacy_chain_it
             tests/legacy_chain_it.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             ${OPENSTATION_API_SOURCES}
         )
         add_dependencies(legacy_chain_it web_assets_gen legacy_route_table_gen)
@@ -360,6 +367,20 @@ if(OPENSTATION_BUILD_TESTS)
             target_compile_options(event_bus_flood_test PRIVATE -UNDEBUG -O2 -Wall -Wextra)
             target_link_libraries(event_bus_flood_test PRIVATE Threads::Threads dl)
             add_test(NAME event_bus_flood_test COMMAND event_bus_flood_test)
+        endif()
+
+        openstation_add_test(ws_queue_test tests/ws_queue_test.cpp src/web/ws_queue.cpp src/core/event_bus.cpp)
+        target_link_libraries(ws_queue_test PRIVATE Threads::Threads)
+        foreach(t ws_legacy_adapter_it ws_stalled_client_it)
+            openstation_add_test(${t} tests/${t}.cpp ${OPENSTATION_WS_SOURCES} ${OPENSTATION_API_SOURCES})
+            add_dependencies(${t} web_assets_gen legacy_route_table_gen)
+            target_include_directories(${t} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+            target_link_libraries(${t} PRIVATE Threads::Threads mbedcrypto)
+        endforeach()
+        target_compile_definitions(ws_legacy_adapter_it PRIVATE
+            OPENSTATION_WS_BASELINE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/ws-baseline")
+        if(OPENSTATION_ENABLE_TSAN)  # TSan run = correctness only (20 s, no p99 thresholds); timing is measured without it
+            target_compile_definitions(ws_stalled_client_it PRIVATE OPENSTATION_STALLED_IT_CORRECTNESS=1)
         endif()
 
         openstation_add_test(wyoming_handshake_test

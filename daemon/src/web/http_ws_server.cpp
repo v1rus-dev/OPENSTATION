@@ -1,8 +1,10 @@
 #include "web/http_ws_server.hpp"
+#include "web/conn.hpp"
 #include "api/middleware/host_check.hpp"
 #include "utils/logger.hpp"
 #include "web_assets.hpp"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <cctype>
 #include <cerrno>
@@ -13,6 +15,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -22,6 +25,8 @@
 namespace openstation {
 
 namespace {
+
+constexpr size_t kMaxConnections = 64;
 
 // Compact RFC 3174 SHA-1 for WebSocket Sec-WebSocket-Accept handshake
 void sha1_digest(const std::string& input, uint8_t out[20]) {
@@ -134,6 +139,58 @@ inline void count_body_bytes(size_t n) { g_body_bytes_read.fetch_add(n, std::mem
 inline void count_body_bytes(size_t) {}
 #endif
 
+struct WsInFrame {
+    uint8_t opcode = 0;
+    std::string payload;
+};
+
+// Incremental client->server frame parser: the connection thread is also the writer, so it must never block
+// waiting for the rest of a frame. Continuation frames are passed through as before (the handler ignores them).
+class WsFrameParser {
+public:
+    // false = protocol violation (payload > 256 KiB, same limit as before).
+    bool feed(const uint8_t* d, size_t n, std::vector<WsInFrame>& out) {
+        buf_.append(reinterpret_cast<const char*>(d), n);
+        size_t pos = 0;
+        for (;;) {
+            const size_t avail = buf_.size() - pos;
+            if (avail < 2) break;
+            const uint8_t b0 = static_cast<uint8_t>(buf_[pos]), b1 = static_cast<uint8_t>(buf_[pos + 1]);
+            const bool masked = (b1 & 0x80) != 0;
+            uint64_t plen = b1 & 0x7F;
+            size_t hlen = 2;
+            if (plen == 126) {
+                if (avail < 4) break;
+                plen = (static_cast<uint64_t>(static_cast<uint8_t>(buf_[pos + 2])) << 8) |
+                       static_cast<uint8_t>(buf_[pos + 3]);
+                hlen = 4;
+            } else if (plen == 127) {
+                if (avail < 10) break;
+                plen = 0;
+                for (int i = 0; i < 8; ++i) plen = (plen << 8) | static_cast<uint8_t>(buf_[pos + 2 + i]);
+                hlen = 10;
+            }
+            if (plen > 262144) return false;
+            const size_t mlen = masked ? 4 : 0;
+            if (avail < hlen + mlen + plen) break;
+            WsInFrame f;
+            f.opcode = b0 & 0x0F;
+            f.payload.assign(buf_, pos + hlen + mlen, static_cast<size_t>(plen));
+            if (masked) {
+                for (size_t i = 0; i < f.payload.size(); ++i) f.payload[i] ^= buf_[pos + hlen + (i % 4)];
+            }
+            out.push_back(std::move(f));
+            pos += hlen + mlen + static_cast<size_t>(plen);
+        }
+        buf_.erase(0, pos);
+        return true;
+    }
+    bool has_partial() const { return !buf_.empty(); }
+
+private:
+    std::string buf_;
+};
+
 std::string hex_lower(const unsigned char* d, size_t n) {
     static const char* kHex = "0123456789abcdef";
     std::string s;
@@ -157,6 +214,17 @@ HttpWsServer::~HttpWsServer() {
 
 bool HttpWsServer::start(int port, IRequestRouter* router, WsCmdHandler ws_cb) {
     if (running_.load()) stop();
+    {   // Every WS client holds a socket plus an eventfd, and 4 descriptors per connection slot are budgeted (spec §3).
+        constexpr rlim_t kNeeded = 4 * kMaxConnections;
+        struct rlimit rl {};
+        if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < kNeeded) {
+            rl.rlim_cur = rl.rlim_max == RLIM_INFINITY ? kNeeded : std::min<rlim_t>(kNeeded, rl.rlim_max);
+            if (rl.rlim_cur < kNeeded || setrlimit(RLIMIT_NOFILE, &rl) != 0) {
+                LOGE("HttpServer", "RLIMIT_NOFILE below %d, refusing to start", static_cast<int>(kNeeded));
+                return false;
+            }
+        }
+    }
     port_ = port;
     router_ = router;
     ws_cb_ = std::move(ws_cb);
@@ -218,15 +286,7 @@ void HttpWsServer::stop() {
         ::close(lfd);
     }
     if (accept_thread_.joinable()) accept_thread_.join();
-    {
-        std::lock_guard<std::mutex> lk(ws_mu_);
-        for (const auto& c : ws_clients_) {
-            c->dead = true;
-            if (c->fd >= 0) shutdown(c->fd, SHUT_RDWR);
-        }
-        ws_clients_.clear();
-        ws_client_count_.store(0, std::memory_order_relaxed);
-    }
+    ws_adapter_.shutdown_all();  // marks clients dead, wakes their writers and shuts the sockets down
     std::vector<std::shared_ptr<ConnSlot>> all_conns;
     {
         std::lock_guard<std::mutex> lk(conn_mu_);
@@ -264,7 +324,7 @@ void HttpWsServer::accept_loop() {
                     ++it;
                 }
             }
-            if (!running_.load() || conns_.size() >= 64) {
+            if (!running_.load() || conns_.size() >= kMaxConnections) {
                 ::close(cfd);
             } else {
                 auto slot = std::make_shared<ConnSlot>();
@@ -279,160 +339,16 @@ void HttpWsServer::accept_loop() {
     }
 }
 
-void HttpWsServer::remove_ws_client(int cfd) {
-    std::shared_ptr<WsClient> removed;
-    {
-        std::lock_guard<std::mutex> lk(ws_mu_);
-        for (auto it = ws_clients_.begin(); it != ws_clients_.end(); ++it) {
-            if ((*it)->fd == cfd) {
-                removed = *it;
-                ws_clients_.erase(it);
-                ws_client_count_.store(ws_clients_.size(), std::memory_order_relaxed);
-                break;
-            }
-        }
-    }
-    if (removed) {
-        // Wait out any in-flight broadcast so it cannot write to cfd after it is closed and reused.
-        std::lock_guard<std::mutex> slk(removed->send_mu);
-        removed->dead = true;
-    }
-}
-
-bool HttpWsServer::send_ws_frame(int fd, uint8_t opcode, const uint8_t* data, size_t len) {
-    uint8_t hdr[10];
-    size_t hlen = 0;
-    hdr[0] = static_cast<uint8_t>(0x80 | (opcode & 0x0F));
-    if (len <= 125) {
-        hdr[1] = static_cast<uint8_t>(len);
-        hlen = 2;
-    } else if (len <= 65535) {
-        hdr[1] = 126;
-        hdr[2] = static_cast<uint8_t>((len >> 8) & 0xFF);
-        hdr[3] = static_cast<uint8_t>(len & 0xFF);
-        hlen = 4;
-    } else {
-        hdr[1] = 127;
-        for (int i = 0; i < 8; ++i) {
-            hdr[2 + i] = static_cast<uint8_t>((static_cast<uint64_t>(len) >> ((7 - i) * 8)) & 0xFF);
-        }
-        hlen = 10;
-    }
-    if (!send_all(fd, hdr, hlen)) return false;
-    if (len > 0 && !send_all(fd, data, len)) return false;
-    return true;
-}
-
-void HttpWsServer::broadcast_ws_frame(uint8_t opcode, const uint8_t* data, size_t len, bool audio_only) {
-    std::vector<std::shared_ptr<WsClient>> snap;
-    {
-        std::lock_guard<std::mutex> lk(ws_mu_);
-        snap.reserve(ws_clients_.size());
-        for (const auto& c : ws_clients_) {
-            if (c->dead) continue;
-            if (audio_only && !c->want_audio) continue;
-            snap.push_back(c);
-        }
-    }
-    if (snap.empty()) return;
-
-    std::vector<int> failed_fds;
-    for (const auto& c : snap) {
-        if (audio_only) {
-            std::unique_lock<std::mutex> slk(c->send_mu, std::try_to_lock);
-            if (!slk.owns_lock() || c->dead) continue;
-            // Non-blocking audio frame send so stalled LAN tabs never stall capture_loop
-            uint8_t hdr[10];
-            size_t hlen = 0;
-            hdr[0] = static_cast<uint8_t>(0x80 | (opcode & 0x0F));
-            if (len < 126) {
-                hdr[1] = static_cast<uint8_t>(len);
-                hlen = 2;
-            } else if (len <= 65535) {
-                hdr[1] = 126;
-                hdr[2] = static_cast<uint8_t>((len >> 8) & 0xFF);
-                hdr[3] = static_cast<uint8_t>(len & 0xFF);
-                hlen = 4;
-            } else {
-                hdr[1] = 127;
-                for (int i = 0; i < 8; ++i) hdr[2 + i] = static_cast<uint8_t>((static_cast<uint64_t>(len) >> ((7 - i) * 8)) & 0xFF);
-                hlen = 10;
-            }
-            std::vector<uint8_t> pkt(hlen + len);
-            std::memcpy(pkt.data(), hdr, hlen);
-            if (len > 0) std::memcpy(pkt.data() + hlen, data, len);
-            size_t off = 0;
-            while (off < pkt.size()) {
-                ssize_t w = ::send(c->fd, pkt.data() + off, pkt.size() - off, MSG_NOSIGNAL | MSG_DONTWAIT);
-                if (w > 0) {
-                    off += static_cast<size_t>(w);
-                } else if (w < 0 && (errno == EAGAIN || errno == EWOULDBLOCK) && off == 0) {
-                    // Drop whole audio frame cleanly without corrupting WS framing
-                    break;
-                } else {
-                    c->dead = true;
-                    shutdown(c->fd, SHUT_RDWR);
-                    failed_fds.push_back(c->fd);
-                    break;
-                }
-            }
-            continue;
-        }
-        std::lock_guard<std::mutex> slk(c->send_mu);
-        if (c->dead) continue;
-        if (!send_ws_frame(c->fd, opcode, data, len)) {
-            c->dead = true;
-            shutdown(c->fd, SHUT_RDWR);
-            failed_fds.push_back(c->fd);
-        }
-    }
-    if (!failed_fds.empty()) {
-        std::lock_guard<std::mutex> lk(ws_mu_);
-        for (auto it = ws_clients_.begin(); it != ws_clients_.end();) {
-            bool rem = false;
-            for (int ffd : failed_fds) {
-                if ((*it)->fd == ffd) {
-                    rem = true;
-                    break;
-                }
-            }
-            if (rem) it = ws_clients_.erase(it);
-            else ++it;
-        }
-        ws_client_count_.store(ws_clients_.size(), std::memory_order_relaxed);
-    }
-}
-
-void HttpWsServer::broadcast_ws_text(const std::string& text) {
-    broadcast_ws_frame(0x01, reinterpret_cast<const uint8_t*>(text.data()), text.size(), false);
-}
-
-void HttpWsServer::broadcast_ws_audio(const int16_t* pcm, size_t samples) {
-    if (!pcm || samples == 0) return;
-    broadcast_ws_frame(0x02, reinterpret_cast<const uint8_t*>(pcm), samples * sizeof(int16_t), true);
-}
-
-size_t HttpWsServer::ws_client_count() const {
-    return ws_client_count_.load(std::memory_order_relaxed);
-}
-
 void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     int cfd = slot->fd;
-    std::shared_ptr<WsClient> ws_client;
     struct Guard {
         HttpWsServer* srv;
         std::shared_ptr<ConnSlot> s;
-        std::shared_ptr<WsClient>* wc;
         int fd;
         std::string upload_tmp_file;
         ~Guard() {
             if (!upload_tmp_file.empty()) {
                 ::unlink(upload_tmp_file.c_str());
-            }
-            std::unique_lock<std::mutex> ws_lock;
-            if (wc && *wc) {
-                ws_lock = std::unique_lock<std::mutex>((*wc)->send_mu);
-                (*wc)->dead = true;
             }
             {
                 std::lock_guard<std::mutex> lk(srv->conn_mu_);
@@ -441,7 +357,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
             ::close(fd);
             s->finished.store(true);
         }
-    } guard{this, slot, &ws_client, cfd, ""};
+    } guard{this, slot, cfd, ""};
 
     struct timeval tv {10, 0};
     setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
@@ -626,99 +542,116 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
         struct timeval notv {0, 0};
         setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &notv, sizeof(notv));
 
-        ws_client = std::make_shared<WsClient>();
-        ws_client->fd = cfd;
-        {
-            std::lock_guard<std::mutex> lk(ws_mu_);
-            ws_clients_.push_back(ws_client);
-            ws_client_count_.store(ws_clients_.size(), std::memory_order_relaxed);
-        }
-
-        // Read client WS frames with idle heartbeat so half-open sockets are reaped cleanly
+        auto ws_client = ws_adapter_.add_client(cfd);
+        auto conn = make_plain_conn(cfd);
+        WsFrameParser parser;
+        std::vector<WsInFrame> frames;
+        using Clock = std::chrono::steady_clock;
+        auto last_rx = Clock::now();  // idle heartbeat: ping after 45 s of silence, drop 15 s after an unanswered ping
+        auto partial_since = last_rx;
         bool awaiting_pong = false;
-        auto recv_exact_ws = [&](uint8_t* dst, size_t n, bool allow_idle_ping) -> bool {
-            size_t got = 0;
-            while (got < n && running_.load()) {
-                struct pollfd pfd {cfd, POLLIN, 0};
-                const int wait_ms = (allow_idle_ping && got == 0) ? (awaiting_pong ? 15000 : 45000) : 15000;
-                int pr = ::poll(&pfd, 1, wait_ms);
-                if (pr < 0) {
-                    if (errno == EINTR) continue;
-                    return false;
-                }
-                if (pr == 0) {
-                    if (allow_idle_ping && got == 0 && !awaiting_pong) {
-                        std::lock_guard<std::mutex> slk(ws_client->send_mu);
-                        if (ws_client->dead || !send_ws_frame(cfd, 0x09, nullptr, 0)) {
-                            ws_client->dead = true;
-                            return false;
-                        }
-                        awaiting_pong = true;
-                        continue;
-                    }
-                    return false;
-                }
-                ssize_t r = recv(cfd, dst + got, n - got, 0);
-                if (r <= 0) {
-                    if (r < 0 && errno == EINTR) continue;
-                    return false;
-                }
-                awaiting_pong = false;
-                got += static_cast<size_t>(r);
-            }
-            return got == n;
-        };
+        bool broken = false;
+        bool pending_out = false;
+        bool closing = false;
+        auto close_deadline = last_rx;
 
-        while (running_.load()) {
-            uint8_t b[2];
-            if (!recv_exact_ws(b, 2, true)) break;
-            uint8_t opcode = b[0] & 0x0F;
-            bool masked = (b[1] & 0x80) != 0;
-            uint64_t plen = b[1] & 0x7F;
-            if (plen == 126) {
-                uint8_t ext[2];
-                if (!recv_exact_ws(ext, 2, false)) break;
-                plen = (static_cast<uint64_t>(ext[0]) << 8) | ext[1];
-            } else if (plen == 127) {
-                uint8_t ext[8];
-                if (!recv_exact_ws(ext, 8, false)) break;
-                plen = 0;
-                for (int i = 0; i < 8; ++i) plen = (plen << 8) | ext[i];
-            }
-            if (plen > 262144) break;
-
-            uint8_t mask[4] = {0};
-            if (masked && !recv_exact_ws(mask, 4, false)) break;
-            std::string pl(static_cast<size_t>(plen), '\0');
-            if (plen > 0 && !recv_exact_ws(reinterpret_cast<uint8_t*>(&pl[0]), static_cast<size_t>(plen), false)) break;
-            if (masked) {
-                for (size_t i = 0; i < pl.size(); ++i) pl[i] ^= static_cast<char>(mask[i % 4]);
-            }
-
-            if (opcode == 0x08) { // close
-                break;
-            } else if (opcode == 0x09) { // ping -> pong
-                std::lock_guard<std::mutex> slk(ws_client->send_mu);
-                if (!ws_client->dead) {
-                    const size_t pong_len = std::min<size_t>(pl.size(), 125);
-                    if (!send_ws_frame(cfd, 0x0A, reinterpret_cast<const uint8_t*>(pl.data()), pong_len)) {
-                        ws_client->dead = true;
-                        break;
-                    }
-                }
-            } else if (opcode == 0x0A) { // pong
-                awaiting_pong = false;
-            } else if (opcode == 0x01) {
-                if (pl.find("\"mic_audio\"") != std::string::npos) {
-                    bool en = pl.find("true") != std::string::npos;
-                    std::lock_guard<std::mutex> lk(ws_mu_);
-                    ws_client->want_audio = en;
+        // Handles one parsed frame; false = close the connection.
+        auto on_frame = [&](const WsInFrame& f) -> bool {
+            if (f.opcode == 0x08) return false;  // close
+            if (f.opcode == 0x09) {              // ping -> pong (through the queue: the writer thread owns the socket)
+                ws_client->queue.push_control(0x0A, f.payload.data(), std::min<size_t>(f.payload.size(), 125));
+            } else if (f.opcode == 0x01) {
+                if (f.payload.find("\"mic_audio\"") != std::string::npos) {
+                    ws_client->want_audio.store(f.payload.find("true") != std::string::npos);
                 } else if (ws_cb_) {
-                    ws_cb_(pl);
+                    ws_cb_(f.payload);
                 }
+            }
+            return true;
+        };
+        auto feed = [&](const uint8_t* d, size_t n) -> bool {
+            frames.clear();
+            if (!parser.feed(d, n, frames)) return false;
+            for (const auto& f : frames) {
+                if (!on_frame(f)) return false;
+            }
+            return true;
+        };
+        if (!leftover.empty() && !feed(reinterpret_cast<const uint8_t*>(leftover.data()), leftover.size())) broken = true;
+
+        // The single writer: this thread alone writes to the socket. POLLOUT is requested only while a write is
+        // incomplete; the eventfd is signalled by producers on the empty -> non-empty transition.
+        while (!broken && running_.load() && !ws_client->dead.load()) {
+            if (!closing) {
+                const auto v = ws_client->queue.verdict();
+                if (v != WsQueue::Verdict::Ok) {
+                    // Stalled client or resync storm: flush a Close(1008) behind the frame in flight, then drop.
+                    LOGW("HttpServer", "ws client dropped: %s", v == WsQueue::Verdict::Stalled ? "stalled" : "resync storm");
+                    ws_client->queue.begin_close(1008);
+                    closing = true;
+                    close_deadline = Clock::now() + std::chrono::seconds(2);
+                }
+            } else if (Clock::now() > close_deadline) {
+                break;
+            }
+            pending_out = false;
+            WsQueue::Chunk c;
+            while (ws_client->queue.next_chunk(c)) {
+                const ssize_t n = conn->write(c.data, c.len, c.more);
+                if (n < 0) {
+                    broken = true;
+                    break;
+                }
+                if (n > 0) ws_client->queue.advance(static_cast<size_t>(n));
+                if (static_cast<size_t>(n) < c.len) {
+                    pending_out = true;
+                    break;
+                }
+            }
+            if (broken || (closing && !ws_client->queue.has_pending())) break;
+
+            const auto now = Clock::now();
+            auto ms_until = [&](Clock::time_point t) {
+                return std::max<int64_t>(0, std::chrono::duration_cast<std::chrono::milliseconds>(t - now).count());
+            };
+            int64_t wait_ms = std::min<int64_t>(1000, ms_until(last_rx + std::chrono::seconds(awaiting_pong ? 15 : 45)));
+            if (pending_out || ws_client->queue.has_pending()) wait_ms = std::min<int64_t>(wait_ms, 250);  // stall checks
+            if (parser.has_partial()) wait_ms = std::min<int64_t>(wait_ms, ms_until(partial_since + std::chrono::seconds(15)));
+            struct pollfd pfds[2] = {{conn->fd(), static_cast<short>(POLLIN | (pending_out ? POLLOUT : 0)), 0},
+                                     {ws_client->wake_fd, POLLIN, 0}};
+            const int pr = ::poll(pfds, 2, static_cast<int>(wait_ms));
+            if (pr < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (pfds[1].revents & POLLIN) {
+                uint64_t cnt = 0;
+                ssize_t r = ::read(ws_client->wake_fd, &cnt, sizeof(cnt));
+                (void)r;
+            }
+            if (pfds[0].revents & (POLLIN | POLLHUP | POLLERR)) {
+                uint8_t buf[4096];
+                const ssize_t n = conn->read(buf, sizeof(buf), 0);
+                if (n == 0 || n == -1) break;
+                if (n > 0) {
+                    last_rx = Clock::now();
+                    awaiting_pong = false;
+                    const bool had_partial = parser.has_partial();
+                    const bool ok = feed(buf, static_cast<size_t>(n));
+                    if (!ok) break;
+                    if (parser.has_partial() && (!had_partial || !frames.empty())) partial_since = last_rx;
+                }
+            }
+            const auto after = Clock::now();
+            if (parser.has_partial() && after - partial_since > std::chrono::seconds(15)) break;  // stuck mid-frame
+            if (after - last_rx >= std::chrono::seconds(awaiting_pong ? 15 : 45)) {
+                if (awaiting_pong) break;
+                ws_client->queue.push_control(0x09, nullptr, 0);
+                awaiting_pong = true;
+                last_rx = after;
             }
         }
-        remove_ws_client(cfd);
+        ws_adapter_.remove_client(ws_client);
         return;
     }
 
