@@ -1,0 +1,56 @@
+# Progress: M1 — фундамент демона
+
+> Plan: ./plan.md · Tasks: ./tasks.md
+
+## Status
+
+Порядок (строго последовательный, один агент за раз): T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 → T-10 → T-11 → T-12a → T-12b → T-13 → T-14 → T-15. Запуски: R1 (T-1, T-2) · R1-review (security-expert, политика) · R2 (T-3, T-4) · R3 (T-5…T-7) · R4 (T-8a, T-8b) · R5 (T-9, T-10) · R6 (T-11, T-12a) · R7 (T-12b, T-13) · R8 (T-14, T-15).
+
+- [ ] T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
+- [ ] R1-review — ревью `legacy-route-policy.json` (security-expert)
+- [ ] T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
+- [ ] T-3 — Ядро роутера, middleware, порты, предикаты (host-only)
+- [ ] T-4 — `HttpWsServer`: `IRequestRouter`, три фазы, тестовые счётчики
+- [ ] T-5 — Переходный роутер в `main.cpp`
+- [ ] T-6 — Миграция, шаг 1: именованные функции
+- [ ] T-7 — Миграция, шаг 2: таблица роутера вместо if-цепочки
+- [ ] T-8a — Миграция, шаг 3: `status_config`, `setup_system`, `ota_apps_plugins`
+- [ ] T-8b — Миграция, шаг 3: `device_misc`, `music_audio`, `assistant`, `input_bt`
+- [ ] T-9 — `/api/v1/info`, ошибки v1, идентичность станции
+- [ ] T-10 — OpenAPI 3.0.3, Redocly CLI, `openapi_routes_test`
+- [ ] T-11 — EventBus и MPSC-кольца
+- [ ] T-12a — `IConn`, единственный писатель, очередь клиента, адаптер legacy WS
+- [ ] T-12b — Издатели → шина, Logger, PCM
+- [ ] T-13 — Приоритеты аудиопотоков, имена потоков, счётчики xrun
+- [ ] T-14 — CI-сводка, e2e и perf закрытия вехи
+- [ ] T-15 — Документация и спецификация
+- [ ] Quality gate (`/finalize`)
+- [ ] Acceptance gate (`test-runner`)
+
+## Pre-existing test failures (tracked, из M0)
+- `alsa_card_discovery_test` — ASan global-buffer-overflow в самом тесте (`daemon/tests/alsa_card_discovery_test.cpp:90`).
+- `timezone_db_test` — нет tz-базы в хост-окружении (`daemon/tests/timezone_db_test.cpp:7`).
+
+## Milestone status
+- closed-emulator: no
+- closed-hw: no (needs HW-M1; вход HW-3)
+
+## Рецепты (из M0, актуальны для M1)
+- Эмулятор: AVD `os28`, `adb root`, `adb forward tcp:18080 tcp:8080`; запросы с `Host: 127.0.0.1:8080`.
+- Dev-сборка M1 для эмулятора: NDK x86_64 + `-DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON` (рецепт NDK — шапка `tools/api_baseline/m0_e2e.sh`); release-проверка — arm64 + `scripts/check_release_binary.py` (`ANON:0`).
+- Replay: после рестарта демона ждать ≥ 60 с (фоновая проверка OTA); `--deltas` для M0 и M1.
+- «Свежая установка» в эмуляторе = нет `config.json`, `secrets.json` и `.last_booted_fw_ver`.
+- Демон при очистке ADB TCP перезапускает adbd — `m0_e2e.sh` делает `adb_sync`.
+- Лаунчер: `cd launcher && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=$HOME/Android/Sdk ./gradlew :app:assembleDebug` (в M1 лаунчер не меняется).
+- Redocly: `cd tools/openapi && npm ci --ignore-scripts && REDOCLY_TELEMETRY=off npx --no-install redocly lint --config ../../docs/api/redocly.yaml ../../docs/api/openapi-v1.yaml`.
+
+## HW-M1 чек-лист
+- [ ] демон (dev-сборка `ANON=ON`) стартует; лаунчер и веб-UI работают через loopback (главный экран, музыка, настройки, установка APK из лаунчера)
+- [ ] `/api/v1/info`: `id` стабилен между перезапусками и равен SHA-256(`ro.serialno`)[0:8]
+- [ ] `os-audio-cap`/`os-audio-play` имеют `nice −16`, в логе нет ошибок `setpriority`
+- [ ] `audio.xruns` не растёт за 10 мин музыки при 8 legacy-WS-клиентах и потоке логов
+- [ ] голосовой ассистент (wake word → ответ) работает при 8 WS-клиентах
+- [ ] записаны CPU в простое и RSS демона (без порога; пороги — HW-3)
+
+## Learnings
+<!-- Одна строка на завершённую задачу: неожиданности, решения, принятые в ходе реализации. -->
