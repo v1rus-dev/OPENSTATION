@@ -12,6 +12,21 @@ else()
 endif()
 option(OPENSTATION_BUILD_TESTS "Build daemon unit tests and register with CTest" ${_default_build_tests})
 option(OPENSTATION_ENABLE_SANITIZERS "Enable ASan + UBSan on unit tests" OFF)
+option(OPENSTATION_SIM "Emulator build: sim_mode file suppresses misc popup; refuses to run off qemu" OFF)
+option(OPENSTATION_DEV_AGENT_SHELL "Developer build: expose the LLM root-shell tool" OFF)
+option(OPENSTATION_ALLOW_ANON_LOOPBACK "Developer build: allow anonymous loopback API access" OFF)
+set(OPENSTATION_SAS_DIGITS 6 CACHE STRING "Number of pairing SAS digits")
+
+# Flags reach the sources as 0/1 macros read by src/build_flags.hpp.
+set(OPENSTATION_FLAG_DEFS "")
+foreach(_f OPENSTATION_SIM OPENSTATION_DEV_AGENT_SHELL OPENSTATION_ALLOW_ANON_LOOPBACK)
+    if(${_f})
+        list(APPEND OPENSTATION_FLAG_DEFS "${_f}=1")
+    else()
+        list(APPEND OPENSTATION_FLAG_DEFS "${_f}=0")
+    endif()
+endforeach()
+list(APPEND OPENSTATION_FLAG_DEFS "OPENSTATION_SAS_DIGITS=${OPENSTATION_SAS_DIGITS}")
 
 # Static MbedTLS 3.6.7 for TLS/WSS Gemini Live client & HTTP client
 set(ENABLE_PROGRAMS OFF CACHE BOOL "" FORCE)
@@ -76,6 +91,8 @@ if(ANDROID)
         "${CMAKE_CURRENT_BINARY_DIR}/generated"
     )
 
+    target_compile_definitions(openstationd PRIVATE ${OPENSTATION_FLAG_DEFS})
+
     target_compile_options(openstationd PRIVATE
         -O2
         -Wall
@@ -139,6 +156,7 @@ if(OPENSTATION_BUILD_TESTS)
             target_compile_options(${name} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g)
             target_link_options(${name} PRIVATE -fsanitize=address,undefined)
         endif()
+        target_compile_definitions(${name} PRIVATE ${OPENSTATION_FLAG_DEFS})
         add_test(NAME ${name} COMMAND ${name})
     endfunction()
 
@@ -150,6 +168,7 @@ if(OPENSTATION_BUILD_TESTS)
         apps_catalog_policy_test
         assistant_intents_test
         audio_recovery_policy_test
+        build_flags_test
         framebuffer_pixel_test
         hdmi_route_worker_test
         led_ring_policy_test

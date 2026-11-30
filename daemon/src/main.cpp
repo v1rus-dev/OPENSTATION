@@ -4,6 +4,7 @@
 #include "assistant/timer_manager.hpp"
 #include "assistant/tls_ws_client.hpp"
 #include "assistant/proxy_selector.hpp"
+#include "build_flags.hpp"
 #include "config.hpp"
 #include "hw/alsa_card_discovery.hpp"
 #include "hw/alsa_mixer.hpp"
@@ -258,6 +259,14 @@ int main(int argc, char** argv) {
             printf("%s\n", out.dump(2).c_str());
             return 0;
         }
+        if (strcmp(argv[i], "--list-build-flags") == 0) {
+            printf("%s\n", openstation::kBuildFlagsMarker);
+            printf("SIM=%d\n", OPENSTATION_SIM);
+            printf("DEV_AGENT_SHELL=%d\n", OPENSTATION_DEV_AGENT_SHELL);
+            printf("ALLOW_ANON_LOOPBACK=%d\n", OPENSTATION_ALLOW_ANON_LOOPBACK);
+            printf("SAS_DIGITS=%d\n", OPENSTATION_SAS_DIGITS);
+            return 0;
+        }
         if (strcmp(argv[i], "--daemon") == 0) {
             pid_t p1 = fork();
             if (p1 < 0) return 1;
@@ -281,6 +290,17 @@ int main(int argc, char** argv) {
             break;
         }
     }
+
+#if OPENSTATION_SIM
+    {
+        char qemu[PROP_VALUE_MAX] = {0};
+        __system_property_get("ro.kernel.qemu", qemu);
+        if (!openstation::sim_target_allowed(qemu)) {
+            fprintf(stderr, "openstationd: SIM build refuses to run on a non-emulator target (ro.kernel.qemu != 1)\n");
+            return 2;
+        }
+    }
+#endif
 
     tzset();
     signal(SIGINT, on_signal);

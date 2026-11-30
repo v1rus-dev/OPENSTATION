@@ -1,5 +1,7 @@
 #include "hw/hardvol_policy.hpp"
 
+#include "build_flags.hpp"
+
 #include "system/station_helpers.hpp"
 #include "utils/logger.hpp"
 
@@ -167,8 +169,16 @@ json::Value build_misc_repair_json(int64_t uptime_sec) {
         flash_status = g_misc_repair_state.flash_status;
         flash_error = g_misc_repair_state.flash_error;
     }
+#if OPENSTATION_SIM
+    // Sim build: the emulator has no Wi-Fi/BT misc partition, so never offer the misc-flash popup
+    // while the sim_mode marker file exists.
+    struct stat sim_st {};
+    const bool sim_mode = ::stat("/data/local/openstation/sim_mode", &sim_st) == 0;
+#else
+    constexpr bool sim_mode = false;
+#endif
     const bool show_popup =
-        init && rep.needs_repair && !dismissed && !flashing &&
+        !sim_mode && init && rep.needs_repair && !dismissed && !flashing &&
         (flash_status != "flashed_rebooting") &&
         (uptime_sec >= 12) &&
         (rep.chip == hw::WirelessChip::Unknown ||
