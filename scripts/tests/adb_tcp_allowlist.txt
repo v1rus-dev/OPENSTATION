@@ -13,6 +13,15 @@ daemon/src/config.hpp	wifi_adb_port = 5555
 daemon/src/main.cpp	localhost:5555
 daemon/src/main.cpp	adbd active on tcp:5555
 
+# --- daemon: rc_local migration (T-7b) clears ADB TCP properties and reports adbTcpResidual
+daemon/src/system/rc_local_migration.cpp	*
+daemon/src/system/rc_local_migration.hpp	*
+daemon/src/main.cpp	adb_tcp_residual
+daemon/src/main.cpp	{"service.adb.tcp.port"
+daemon/src/main.cpp	{"persist.adb.tcp.port"
+daemon/src/main.cpp	adb_tcp_prop_set(
+daemon/src/main.cpp	adbTcpResidual
+
 # --- daemon web UI: Wi-Fi ADB toggle (visible only as a setting; default off)
 daemon/web_ui/app.js	netCfg.wifiAdbPort || 5555
 daemon/web_ui/index.html	Включить Wi-Fi ADB (порт 5555)
@@ -20,6 +29,7 @@ daemon/web_ui/index.html	adb connect station-max.local:5555
 
 # --- docs
 README.md	по Wi-Fi `IP:5555`
+README.md	ADB по TCP (порт 5555)
 
 # --- client side: `adb connect` to a station that has ADB over TCP enabled
 scripts/deploy.ps1	$DeviceSerial = "${DeviceSerial}:5555"

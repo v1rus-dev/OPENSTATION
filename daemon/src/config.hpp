@@ -185,6 +185,7 @@ struct HomeAssistantConfig {
 struct SecurityConfig {
     std::vector<std::string> migrations;       // ids of one-shot security migrations already applied
     std::string legacy_loopback_auth = "off";  // consumed by the HTTP auth task (later in M0)
+    int rc_local_migration_attempts = 0;       // attempts of the rc_local_adb_gate_v1 migration (max 3)
 };
 
 struct UiConfig {

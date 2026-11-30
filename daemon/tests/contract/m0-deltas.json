@@ -49,6 +49,26 @@
       "path": "config.wyoming.enabled",
       "ac": "AC-5",
       "note": "T-8: same as wyoming.enabled, config mirror."
+    },
+    {
+      "path": "security",
+      "ac": "AC-4",
+      "note": "T-7b: new top-level status section {vendorRw, adbTcpResidual, rebootHint}; the replay reports a wholly new section at its parent path, the fields are listed below."
+    },
+    {
+      "path": "security.vendorRw",
+      "ac": "AC-4",
+      "note": "T-7b: new status field; true when /vendor could not be remounted read-only after the rc_local migration."
+    },
+    {
+      "path": "security.adbTcpResidual",
+      "ac": "AC-4",
+      "note": "T-7b: new status field; true when the old rc_local watchdog may still re-enable ADB over TCP until reboot."
+    },
+    {
+      "path": "security.rebootHint",
+      "ac": "AC-4",
+      "note": "T-7b: new status field; true when ADB over TCP was enabled before the migration (suggest a reboot)."
     }
   ]
 }

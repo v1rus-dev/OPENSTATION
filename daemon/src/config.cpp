@@ -555,6 +555,7 @@ json::Value DaemonConfig::to_json() const {
     for (const auto& id : security.migrations) mig.arr_val.push_back(Value::make_str(id));
     sec["migrations"] = std::move(mig);
     sec["legacyLoopbackAuth"] = Value::make_str(security.legacy_loopback_auth);
+    sec["rcLocalMigrationAttempts"] = Value::make_int(security.rc_local_migration_attempts);
     root["security"] = std::move(sec);
 
     Value uiv = Value::make_obj();
@@ -795,6 +796,9 @@ void DaemonConfig::from_json(const json::Value& v) {
             }
         }
         if (auto* x = sec->get("legacyLoopbackAuth"); x && x->is_str()) security.legacy_loopback_auth = x->as_str();
+        if (auto* x = sec->get("rcLocalMigrationAttempts"); x && x->is_num()) {
+            security.rc_local_migration_attempts = std::clamp(static_cast<int>(x->as_int()), 0, 100);
+        }
     }
     if (auto* u = v.get("ui"); u && u->is_obj()) {
         if (auto* x = u->get("lastRunVersion"); x && x->is_str()) ui.last_run_version = x->as_str();
@@ -930,7 +934,7 @@ bool is_upgrade(bool existing_install, const std::string& last_run_version, cons
 
 const std::vector<std::string>& security_migration_ids() {
     static const std::vector<std::string> ids = {"agent_mode_reset_v1", "system_prompt_default_v1",
-                                                  "wyoming_disable_v1", "wifi_adb_reset_v1"};
+                                                  "wyoming_disable_v1", "wifi_adb_reset_v1", "rc_local_adb_gate_v1"};
     return ids;
 }
 
@@ -951,6 +955,10 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
     std::vector<std::string> applied;
     for (const auto& id : security_migration_ids()) {
         if (migration_done(cfg, id)) continue;
+        // rc_local_adb_gate_v1 is applied by system/rc_local_migration (it can fail and be retried, and it
+        // touches /vendor): never recorded here on an upgrade, nor while a failed attempt is pending.
+        // Fresh install / same-version boot with no pending attempt: recorded below like the others.
+        if (id == "rc_local_adb_gate_v1" && (upgrade || cfg.security.rc_local_migration_attempts > 0)) continue;
         if (upgrade) {
             if (id == "agent_mode_reset_v1") {
                 // Pre-M0 builds forced agent_mode=true (the LLM could run shell commands); reset once.

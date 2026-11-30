@@ -138,6 +138,26 @@ int main() {
         assert(c.wyoming.enabled == false && c.network.wifi_adb_enabled == false);
     }
 
+    // --- rc_local_adb_gate_v1 (T-7b): recorded by run_security_migrations only on a fresh / same-version boot ---
+    {
+        const std::string id = "rc_local_adb_gate_v1";
+        assert(std::find(security_migration_ids().begin(), security_migration_ids().end(), id) != security_migration_ids().end());
+        DaemonConfig fresh;  // fresh install: the deploy/ROM already wrote the new block
+        run_security_migrations(fresh, false);
+        assert(has(fresh, id));
+        DaemonConfig up;     // upgrade: left to system/rc_local_migration, not recorded, not reported as applied
+        auto applied = run_security_migrations(up, true);
+        assert(!has(up, id) && std::find(applied.begin(), applied.end(), id) == applied.end());
+        assert(has(up, "wifi_adb_reset_v1"));
+        DaemonConfig pending;  // later boot with a failed attempt pending: still not recorded (retry)
+        pending.security.rc_local_migration_attempts = 1;
+        run_security_migrations(pending, false);
+        assert(!has(pending, id));
+        pending.security.migrations.push_back(id);  // once recorded nothing changes
+        assert(run_security_migrations(pending, true).empty());
+        assert(std::count(pending.security.migrations.begin(), pending.security.migrations.end(), id) == 1);
+    }
+
     // --- upgrade with agentMode=true ---
     {
         DaemonConfig c;

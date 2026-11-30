@@ -78,6 +78,7 @@ if(ANDROID)
         src/security/secrets_store.cpp
         src/security/audit_log.cpp
         src/system/station_helpers.cpp
+        src/system/rc_local_migration.cpp
         src/hw/alsa_mixer.cpp
         src/hw/framebuffer_hw.cpp
         src/hw/hardvol_policy.cpp
@@ -106,6 +107,7 @@ if(ANDROID)
         src/web/http_ws_server.cpp
         "${WEB_ASSETS_HDR}"
     )
+    add_dependencies(openstationd rc_local_block_gen)
 
     target_include_directories(openstationd PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -229,6 +231,18 @@ if(OPENSTATION_BUILD_TESTS)
 
     openstation_add_test(secrets_store_test tests/secrets_store_test.cpp src/security/secrets_store.cpp)
     openstation_add_test(audit_log_test tests/audit_log_test.cpp src/security/audit_log.cpp)
+
+    # No station_helpers.cpp: the shell runner is injected. OPENSTATION_VENDOR_ROOT is defined for THIS
+    # target only (a marker-bearing test directory); openstationd is built without it and uses "/vendor".
+    openstation_add_test(rc_local_migration_test
+        tests/rc_local_migration_test.cpp
+        src/system/rc_local_migration.cpp
+        src/security/audit_log.cpp
+    )
+    add_dependencies(rc_local_migration_test rc_local_block_gen)
+    target_include_directories(rc_local_migration_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_definitions(rc_local_migration_test PRIVATE
+        OPENSTATION_VENDOR_ROOT="${CMAKE_CURRENT_BINARY_DIR}/openstation-test-vendor")
 
     openstation_add_test(tool_declarations_test
         tests/tool_declarations_test.cpp

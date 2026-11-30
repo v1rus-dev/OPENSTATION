@@ -29,6 +29,8 @@
 #include "plugins/dsp_plugin.hpp"
 #include "plugins/plugin_manager.hpp"
 #include "system/apps_catalog_policy.hpp"
+#include "net/adb_policy.hpp"
+#include "system/rc_local_migration.hpp"
 #include "system/station_helpers.hpp"
 #include "utils/json_min.hpp"
 #include "utils/logger.hpp"
@@ -398,6 +400,14 @@ int main(int argc, char** argv) {
     for (const auto& id : run_security_migrations(cfg, upgrade_this_boot)) {
         LOGI("Main", "Security migration applied: %s", id.c_str());
     }
+    // T-7b: the rc_local migration runs later in its own thread (it needs /vendor and the process list).
+    // The attempt counter is bumped here and persisted by the cfg.save() below, i.e. BEFORE the run, so a
+    // crash or reboot during the run still counts towards the limit of 3 attempts.
+    const RcLocalPlan rc_plan = rc_local_plan(
+        std::find(cfg.security.migrations.begin(), cfg.security.migrations.end(), kRcLocalMigrationId) !=
+            cfg.security.migrations.end(),
+        upgrade_this_boot, cfg.security.rc_local_migration_attempts);
+    if (rc_plan.run) cfg.security.rc_local_migration_attempts = rc_plan.attempts_after;
     if (loaded_cfg && !file_exists_plain(kVqeInputMigratedPath)) {
         // Older installers seeded direct ALSA. Prefer the stock VQE input
         // once on upgrade. Explicit changes after this migration are retained.
@@ -3833,6 +3843,57 @@ fi
         mdns.update_adb_port(adb_port);
     });
 
+    // T-7b: rc_local migration on upgrade (and its retries): new block + stop of the old ADB-over-TCP watchdog.
+    std::atomic<bool> rc_vendor_rw{false};        // /vendor could not be returned to ro
+    std::atomic<bool> rc_adb_tcp_residual{false}; // old watchdog may re-enable ADB over TCP until reboot
+    std::atomic<bool> rc_reboot_hint{false};      // ADB over TCP was enabled: suggest a reboot
+    std::thread rc_local_thread;
+    if (rc_plan.run || rc_plan.exhausted) {
+        rc_local_thread = std::thread([&, plan = rc_plan]() {
+            RcLocalEnv renv;
+            renv.shell = [](const std::string& script, int timeout_sec) {
+                const ShellResult sr = run_shell_with_timeout(script, timeout_sec, 4096);
+                RcShellResult r;
+                r.exit_code = sr.exit_code;
+                r.timed_out = sr.timed_out;
+                r.output = sr.output;
+                return r;
+            };
+            renv.adb_props_set = [] {
+                for (const char* name : {"service.adb.tcp.port", "persist.adb.tcp.port"}) {
+                    const auto r = run_argv_with_timeout({"/system/bin/getprop", name}, 3);
+                    if (adb_tcp_prop_set(trim_ws_copy(r.output))) return true;
+                }
+                return false;
+            };
+            renv.clear_adb_props = [] {
+                for (const char* name : {"persist.adb.tcp.port", "service.adb.tcp.port"}) {
+                    run_argv_with_timeout({"/system/bin/setprop", name, ""}, 4);
+                }
+            };
+            renv.sleep_ms = [](int ms) {
+                for (int waited = 0; waited < ms && !g_stop.load(); waited += 200) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(std::min(200, ms - waited)));
+                }
+            };
+            const RcLocalOutcome out = plan.run ? run_rc_local_migration(renv) : rc_local_exhausted(renv);
+            rc_vendor_rw = out.vendor_rw;
+            rc_adb_tcp_residual = out.adb_tcp_residual;
+            rc_reboot_hint = out.reboot_hint;
+            if (out.done()) {
+                DaemonConfig snapshot;
+                {
+                    std::lock_guard<std::mutex> lk(cfg_mu);
+                    auto& ids = cfg.security.migrations;
+                    if (std::find(ids.begin(), ids.end(), kRcLocalMigrationId) == ids.end()) ids.push_back(kRcLocalMigrationId);
+                    snapshot = cfg;
+                }
+                save_cfg(snapshot);
+            }
+            if (out.status == RcLocalOutcome::Status::Applied) rc_local_reclear_adb(renv);
+        });
+    }
+
     mqtt.start(start_cfg.mqtt, [&](const std::string& topic_suffix, const std::string& payload) {
         DaemonConfig next_c;
         bool dirty = false;
@@ -4004,6 +4065,13 @@ fi
         root["plugins"] = plugins.get_summary_json();
         root["bootanim"] = ota.get_bootanim_status_json();
         root["wifiAdb"] = adb_mgr.get_status_json(local_ip, c.device_hostname);
+        {
+            Value secv = Value::make_obj();
+            secv["vendorRw"] = Value::make_bool(rc_vendor_rw.load());
+            secv["adbTcpResidual"] = Value::make_bool(rc_adb_tcp_residual.load());
+            secv["rebootHint"] = Value::make_bool(rc_reboot_hint.load());
+            root["security"] = std::move(secv);
+        }
 
         Value bt = Value::make_obj();
         bt["enabled"] = Value::make_bool(bluetooth_enabled.load());
@@ -6046,6 +6114,7 @@ fi
     if (remove_test_tts.joinable()) remove_test_tts.join();
     if (remote_voice_thread.joinable()) remote_voice_thread.join();
     mqtt.stop();
+    if (rc_local_thread.joinable()) rc_local_thread.join();
     adb_mgr.stop();
     mdns.stop();
     leds.stop();

@@ -16,6 +16,7 @@ int main() {
     DaemonConfig d;
     assert(d.assistant.agent_mode == false);
     assert(d.security.migrations.empty());
+    assert(d.security.rc_local_migration_attempts == 0);
     assert(d.security.legacy_loopback_auth == "off");
     assert(d.ui.last_run_version.empty());
     assert(d.wyoming.enabled == false);            // AC-5: opt-in
@@ -38,6 +39,7 @@ int main() {
     a.assistant.agent_mode = true;
     a.security.migrations = {"agent_mode_reset_v1", "system_prompt_default_v1"};
     a.security.legacy_loopback_auth = "on";
+    a.security.rc_local_migration_attempts = 2;
     a.ui.last_run_version = "1.6.47";
     a.ui.security_notice_shown = true;
     const json::Value j = a.to_json();
@@ -50,6 +52,8 @@ int main() {
     assert(b.assistant.agent_mode == true);
     assert(b.security.migrations == a.security.migrations);
     assert(b.security.legacy_loopback_auth == "on");
+    assert(j.get("security")->get("rcLocalMigrationAttempts")->as_int() == 2);
+    assert(b.security.rc_local_migration_attempts == 2);
     assert(b.ui.last_run_version == "1.6.47");
     assert(b.ui.security_notice_shown == true);
 
