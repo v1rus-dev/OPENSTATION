@@ -1,0 +1,14 @@
+{
+ "body": {
+  "clientConfigured": false,
+  "linked": false,
+  "playback": null,
+  "redirect": "http://127.0.0.1:8080/api/music/spotify/callback"
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/music/spotify/status",
+ "query": "",
+ "route_id": "get_music_spotify_status",
+ "status": 200
+}

@@ -7,7 +7,7 @@
 Порядок (демонная цепочка строго последовательная): T-3 → T-4 → T-4b → T-5 → T-6 → T-8 → T-9 → T-7 → T-7b → T-10 → T-12a; T-11 параллельно после T-3; T-12b после T-11 и T-12a.
 
 - [x] T-1 — Инвентаризация маршрутов
-- [ ] T-2 — Baseline контракта и производительности (со smoke ≥ 60 с)
+- [x] T-2 — Baseline контракта и производительности (со smoke ≥ 60 с)
 - [ ] T-2b — Spike режима каталога 0711 (+ владелец и режим каталога в эмуляторе)
 - [ ] T-3 — Эталоны setup-JSON (до правок ассистента), sim-флаг и флаги сборки
 - [ ] T-4 — Удаление root-shell у LLM
@@ -52,3 +52,4 @@
 <!-- One line per completed task. -->
 - T-1: 97 строк (95 exact + 2 prefix: `music/spotify/`, `plugins/`; 92 уникальных пути, часть с GET+POST). Метод в C++ не всегда рядом с путём — правила выбора метода в докстринге `extract_routes.py`; `callers` считаются grep-ом по `launcher/` и `daemon/web_ui/` (+ внешний `spotter` для `assistant/trigger`, не проверяем в репо); добавлен `plugins/run` (legacy-алиас, callers: none) и `music/spotify/callback` (редирект браузера).
 - T-1: `tools/` был в .gitignore (скачанные портативные инструменты) — добавлены исключения для `tools/__init__.py` и `tools/api_baseline/`, плюс `__pycache__/`.
+- T-2: baseline = демон x86_64 из `a78d326` (`git diff a78d326 -- daemon launcher scripts` пуст) в AVD `os28`, smoke: uptimeSec >= 60 проверяет `capture.py`. Предусловие baseline: `sim_mode` удалён, свежий дефолтный конфиг (старый -> `config.json.spike`), затем ТОЛЬКО `POST /api/config {"network":{"wifiAdbEnabled":false}}` — при дефолтном true WiFiADB-сторож в эмуляторе роняет adb (спайк); то же записано в `normalize.json.notes`. 15 маршрутов `baseline: yes` (14 + unknown 404), все стабильны, `unstable` пуст. Нормализация: uptime, ip, socTempC, ringPixels, RMS/agcGain/noiseFloor/lux, music.seq/updatedMs, lastWeather.*, resolved location, wifiAdb repair-счётчики, installedAt/lastRunAt, ota-поля из удалённого манифеста и localSha8. `get_apps` и `audio.mixer.cardId` НЕ маскируются — baseline привязан к AVD os28. Перф (AVD, не устройство): p95 /api/status 0.84-1.04 мс (мед. 0.907), VmRSS 11960-12224 КБ (мед. 12096), CPU% за 60 с: 0 WS 0.67-0.78 (мед. 0.75), 1 WS 0.90-1.08 (мед. 0.97). Полный 60 с CPU-прогон, сокращения не было. `/ws` и статика web-UI (`daemon/src/web/http_ws_server.cpp`) — не `/api/`-маршруты, в инвентаре не учтены. Добавлены `tools/api_baseline/perf.py` (в плане не перечислен).

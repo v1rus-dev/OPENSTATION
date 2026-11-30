@@ -1,0 +1,59 @@
+{
+ "body": {
+  "autoCheck": true,
+  "branch": "main",
+  "busy": false,
+  "changedComponents": "<volatile>",
+  "changelog": "<volatile>",
+  "components": {
+   "bootanimation": {
+    "changed": "<volatile>",
+    "enabled": true,
+    "fileName": "bootanimation.zip",
+    "localSha8": "<volatile>",
+    "remoteSha8": "<volatile>",
+    "size": "<volatile>"
+   },
+   "daemon": {
+    "changed": "<volatile>",
+    "fileName": "openstationd",
+    "localSha8": "<volatile>",
+    "remoteSha8": "<volatile>",
+    "size": "<volatile>"
+   },
+   "ime": {
+    "changed": "<volatile>",
+    "fileName": "OpenStationIME.apk",
+    "localSha8": "<volatile>",
+    "remoteSha8": "<volatile>",
+    "size": "<volatile>"
+   },
+   "launcher": {
+    "changed": "<volatile>",
+    "fileName": "OpenStationLauncher.apk",
+    "localSha8": "<volatile>",
+    "remoteSha8": "<volatile>",
+    "size": "<volatile>"
+   }
+  },
+  "error": "<volatile>",
+  "installedBuildTime": "",
+  "installedVersion": "1.6.47",
+  "lastCheckEpoch": "<volatile>",
+  "latestBuildTime": "<volatile>",
+  "latestVersion": "<volatile>",
+  "localDaemonSha8": "<volatile>",
+  "manifestUrl": "<volatile>",
+  "progressPct": 100,
+  "progressText": "<volatile>",
+  "repo": "Olegu621/OPENSTATION",
+  "state": "<volatile>",
+  "updateAvailable": "<volatile>"
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/ota/status",
+ "query": "",
+ "route_id": "get_ota_status",
+ "status": 200
+}

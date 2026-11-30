@@ -1,0 +1,11 @@
+{
+ "body": {
+  "timers": []
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/timers",
+ "query": "",
+ "route_id": "get_timers",
+ "status": 200
+}

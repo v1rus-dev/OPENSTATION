@@ -1,0 +1,17 @@
+{
+ "body": {
+  "city": "<volatile>",
+  "country": "<volatile>",
+  "current": "<volatile>",
+  "forecast": "<volatile>",
+  "ok": true,
+  "provider": "<volatile>",
+  "stationLocation": "<volatile>"
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/weather",
+ "query": "silent=1",
+ "route_id": "get_weather",
+ "status": 200
+}

@@ -1,0 +1,126 @@
+{
+ "body": {
+  "audioRoutes": [
+   "auto",
+   "speakers",
+   "headphones",
+   "both",
+   "hdmi"
+  ],
+  "clockStyles": [
+   "classic",
+   "minimal",
+   "bold",
+   "seconds",
+   "binary",
+   "neon",
+   "retro",
+   "matrix",
+   "yandex1",
+   "yandex2",
+   "yandex3"
+  ],
+  "eqPresets": [
+   "balanced",
+   "flat",
+   "bass_boost",
+   "vocal",
+   "night",
+   "rock",
+   "electronic",
+   "custom"
+  ],
+  "firmwareVersion": "1.6.47",
+  "inputActions": [
+   "assistant",
+   "play_pause",
+   "next",
+   "prev",
+   "mic_mute",
+   "led_cycle",
+   "bt_toggle",
+   "launcher",
+   "stop_alarm",
+   "vol_up",
+   "vol_down",
+   "none"
+  ],
+  "ledModes": [
+   "off",
+   "solid",
+   "breathe",
+   "rainbow",
+   "spinner",
+   "music",
+   "voice"
+  ],
+  "screenModes": [
+   "off",
+   "clock",
+   "text",
+   "spectrum",
+   "snake"
+  ],
+  "visualizerStyles": [
+   "pulse_bars",
+   "beat_wave",
+   "bass_nova",
+   "mirror_meter",
+   "spark_burst",
+   "vu_plasma",
+   "track_title",
+   "stock_wave",
+   "stock_pads",
+   "stock_bricks",
+   "stock_fluid"
+  ],
+  "voices": [
+   {
+    "gender": "female",
+    "id": "Aoede",
+    "label": "Аойда · мягкий, естественный"
+   },
+   {
+    "gender": "female",
+    "id": "Kore",
+    "label": "Кора · уверенный, тёплый"
+   },
+   {
+    "gender": "female",
+    "id": "Leda",
+    "label": "Леда · звонкий, молодой"
+   },
+   {
+    "gender": "female",
+    "id": "Zephyr",
+    "label": "Зефир · лёгкий, дружелюбный"
+   },
+   {
+    "gender": "male",
+    "id": "Puck",
+    "label": "Пак · живой, энергичный"
+   },
+   {
+    "gender": "male",
+    "id": "Charon",
+    "label": "Харон · глубокий, спокойный"
+   },
+   {
+    "gender": "male",
+    "id": "Fenrir",
+    "label": "Фенрир · выразительный, низкий"
+   },
+   {
+    "gender": "male",
+    "id": "Orus",
+    "label": "Орус · твёрдый, ровный"
+   }
+  ]
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/capabilities",
+ "query": "",
+ "route_id": "get_capabilities",
+ "status": 200
+}

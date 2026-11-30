@@ -1,0 +1,18 @@
+{
+ "body": {
+  "hasStockBackup": false,
+  "mode": "stock",
+  "remoteAvailable": true,
+  "remoteSha8": "3e9035ff",
+  "remoteSize": 6708019,
+  "sha8": "71361378",
+  "size": 2374847,
+  "syncWithOta": true
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/bootanim/status",
+ "query": "",
+ "route_id": "get_bootanim_status",
+ "status": 200
+}

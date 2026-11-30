@@ -1,0 +1,28 @@
+{
+ "body": {
+  "blockDevice": "",
+  "btOk": false,
+  "chip": "unknown",
+  "currentDtId": "",
+  "currentMiscRevision": "unknown",
+  "currentRevision": "unknown",
+  "detail": "Bluetooth адаптер не обнаружен или конфликт BT HAL",
+  "dismissed": false,
+  "dtMatches": true,
+  "flashError": "",
+  "flashStatus": "",
+  "flashing": false,
+  "initialized": true,
+  "needsRepair": true,
+  "recommendedRevision": "",
+  "showPopup": true,
+  "targetDtId": "",
+  "wifiOk": true
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/misc/status",
+ "query": "",
+ "route_id": "get_misc_status",
+ "status": 200
+}

@@ -1,0 +1,20 @@
+{
+ "body": {
+  "airplay": {
+   "installed": false,
+   "message": "Доступно на Станции Макс (arm64)",
+   "state": "unsupported"
+  },
+  "spotify": {
+   "installed": false,
+   "message": "Доступно на Станции Макс (arm64)",
+   "state": "unsupported"
+  }
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/music/receivers",
+ "query": "",
+ "route_id": "get_music_receivers",
+ "status": 200
+}

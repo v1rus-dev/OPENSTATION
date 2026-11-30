@@ -1,0 +1,11 @@
+{
+ "body": {
+  "error": "unknown endpoint"
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/__unknown__",
+ "query": "",
+ "route_id": "get_unknown",
+ "status": 404
+}

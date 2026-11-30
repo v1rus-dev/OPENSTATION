@@ -1,0 +1,15 @@
+{
+ "body": {
+  "deviceName": "OpenStation Max",
+  "discoverable": false,
+  "discoverableRemainingSec": 0,
+  "enabled": false,
+  "ok": true
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/bluetooth/status",
+ "query": "",
+ "route_id": "get_bluetooth_status",
+ "status": 200
+}

@@ -1,0 +1,12 @@
+{
+ "body": {
+  "alarms": [],
+  "ringingAlarm": null
+ },
+ "content_type": "application/json",
+ "method": "GET",
+ "path": "/api/alarms",
+ "query": "",
+ "route_id": "get_alarms",
+ "status": 200
+}

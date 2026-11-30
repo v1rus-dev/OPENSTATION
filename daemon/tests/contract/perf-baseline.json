@@ -1,0 +1,56 @@
+{
+ "_doc": "Baseline of daemon a78d326 on AVD os28 (x86_64 emulator, NOT the device): median and spread of 5 runs. p95 over 200 sequential GET /api/status; VmRSS from /proc/<pid>/status; CPU% (100 = one core) over 60s with 0 and with 1 idle WebSocket client.",
+ "runs": 5,
+ "cpu_window_s": 60,
+ "pid": 4121,
+ "metrics": {
+  "p95_status_ms": {
+   "median": 0.907,
+   "min": 0.839,
+   "max": 1.035,
+   "runs": [
+    1.035,
+    0.839,
+    0.924,
+    0.897,
+    0.907
+   ]
+  },
+  "vmrss_kb": {
+   "median": 12096,
+   "min": 11960,
+   "max": 12224,
+   "runs": [
+    11960,
+    12068,
+    12224,
+    12224,
+    12096
+   ]
+  },
+  "cpu_pct_ws0": {
+   "median": 0.75,
+   "min": 0.67,
+   "max": 0.78,
+   "runs": [
+    0.78,
+    0.75,
+    0.75,
+    0.68,
+    0.67
+   ]
+  },
+  "cpu_pct_ws1": {
+   "median": 0.97,
+   "min": 0.9,
+   "max": 1.08,
+   "runs": [
+    0.97,
+    1.08,
+    0.92,
+    0.9,
+    1.03
+   ]
+  }
+ }
+}
