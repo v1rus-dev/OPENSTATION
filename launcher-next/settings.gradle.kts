@@ -12,4 +12,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "launcher-next"
-include(":app")
+include(":app", ":design", ":daemon", ":player-api", ":player")

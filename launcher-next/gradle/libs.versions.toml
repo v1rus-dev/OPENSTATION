@@ -9,6 +9,7 @@ junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
 # KGP задаётся явно: без этого AGP 9.x по POM тянет 2.2.10 (stack-spike.md, находка 4).
 # Встроенный Kotlin AGP 9 плагин не применяет; объявление нужно только ради версии в classpath.
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }

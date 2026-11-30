@@ -81,5 +81,11 @@ tasks.configureEach {
 }
 
 dependencies {
+    implementation(project(":design"))
+    implementation(project(":daemon"))
+    implementation(project(":player-api"))
+    // Только во время выполнения: :app не видит классы :player на этапе компиляции (AC-103, check_modules.py).
+    runtimeOnly(project(":player"))
+
     testImplementation(libs.junit)
 }
