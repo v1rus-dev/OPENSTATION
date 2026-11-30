@@ -22,7 +22,7 @@
 - [x] T-12a — Уведомление после обновления: часть демона
 - [x] T-11 — Лаунчер без веб-пульта в LAN
 - [x] T-12b — Уведомление после обновления: часть лаунчера, переключатель ADB, баннер `adbTcpResidual`
-- [ ] T-13 — `m0-deltas.json` (проверка), эмуляторный e2e
+- [x] T-13 — `m0-deltas.json` (проверка), эмуляторный e2e
 - [ ] T-14 — CI и release-проверки (включая проверку тестового vendor-корня)
 - [ ] T-15 — Документация и спецификация
 
@@ -84,3 +84,101 @@
 - T-10: `kTrustedOtaRepo`/`kLegacyOtaRepo`/`ota_repo_trusted` в `config.hpp` (inline, чтобы `ota_manager.cpp` не тянул `config.cpp`); `repoTrusted` добавлен в `OtaManager::get_status_json` (виден и в `/api/status.ota`, и в `/api/ota/status`, дельты в обоих ключах `m0-deltas.json`); фолбэк `sanitize_github_repo` теперь форк, не upstream. Предупреждение `OTA: ota.repo ... is not the trusted fork` пишется на старте.
 - T-12a: план §9 (`pending = is_upgrade_this_boot && !shown`) терял флаг при перезапуске до подтверждения (на втором старте `lastRunVersion` уже текущий) — добавлено сохраняемое `ui.upgradeNoticeArmed` (`arm_upgrade_notice` на upgrade, если не `shown`; `upgrade_notice_pending = armed && !shown`). HPD: в `hdmi_route_worker` источника HPD нет (он только применяет маршрут AudioPolicy), поэтому отдельная проба sysfs `hw/hdmi_hpd.hpp` (amhdmitx hpd_state, switch/hdmi, drm card0-HDMI-A-1, extcon/hdmi; точный узел Station Max — HW-4); нечитаемо = `Unknown` = «ТВ нет» (фраза проигрывается). Фразы `web_remote_disabled.wav` и `reboot_required.wav` (второй при `rebootHint||adbTcpResidual`, поток ждёт конец миграции `rc_local` до 120 с); WAV разбирает `hw/wav_pcm.hpp` (PCM16 моно/стерео, чисто, под тестом), `AudioEngine::play_wav_asset` -> `Played/Missing/Invalid`. LED: сразу при старте, `kLockGlyph25x16` через `trigger_task_icon("custom", …)`. Эмулятор: upgrade -> pending=true, перезапуск до ack -> true, после POST -> false; свежая установка -> false; со своим repo `repoTrusted=false`; с реальным WAV `phrase_missing` нет. Сэмплов фраз в репозитории нет (`SAMPLES-1`).
 - T-12b: `SecurityNoticePolicy` (чистые решения: показ диалога = pending && нет диалога && нет ack в полёте; баннер: `adbTcpResidual` приоритетнее `rebootHint`; действие переключателя) + `SecurityNoticeController` (диалог AC-8, «О безопасности», баннер, подтверждение переключателя с фокусом на «Отмена»); `onStatus` вызывается из `pollDaemonStatus` (опрос стартует в `onResume`, отдельного чтения в `onResume` нет). Подтверждение держит «ack в полёте» до статуса `pending=false` (опрос, начатый до POST, мог вернуть `true`); при неудаче POST диалог вернётся на следующем опросе. Баннер показывается и при одном `rebootHint` (другой текст, из §9). Добавлена строка «О безопасности» и чип «Отладка по сети (ADB)» под рядом сервисных чипов страницы «Станция». Тесты лежат в `launcher/app/src/test` (в tasks.md путь `launcher/src/test` неточен): `SecurityNoticePolicyTest` 10/10. Сборка лаунчера: AGP 8.2.2 несовместим с gradle 9.x в кэше, использован gradle 8.5 (скачан в чужой scratchpad), онлайн; `:app:testDebugUnitTest :app:lintDebug :app:assembleDebug` зелёные (lint по новым файлам чист). Эмулятор: демон остановлен, `adb reverse tcp:8080` на хост-заглушку со статусом основного демона и подменой `upgradeNotice/security/wifiAdb` — диалог, баннер, «О безопасности», подтверждение (DPAD_CENTER по умолчанию отменяет), `POST /api/config {ui.securityNoticeShown}` и `POST /api/system/wifi_adb {action}` уходят; шаг 5 мастера не сломан. Не сделано: добавление в текст диалога про возврат Wyoming (демон не отдаёт, изменила ли миграция значение) — нужен флаг в `upgradeNotice`; реальное включение ADB в эмуляторе не проверялось (T-2: роняет adb), проверена только отправка запроса.
+- T-13: `tools/api_baseline/m0_e2e.sh --daemon <x86_64 SIM openstationd>` (сборка NDK и параметры — в шапке скрипта); деструктивен для станции эмулятора (прежний бинарь -> `openstationd.m0e2e.bak`), заканчивается состоянием «свежая установка» (дефолтный конфиг), чтобы `replay --deltas` был осмыслен. Сценарии: флаги/`--list-tools`/setup-JSON (разбор по T-4: из эталона T-3 вычитаются только удаления `shell_exec`/`adb_exec` и фрагменты промпта, остальное равно после `<DT>`); обновление со старого конфига (миграции, секреты, права, ADB-свойства, порты, Host/Origin, ack уведомления, ручное включение переживает рестарт); mDNS; APK из `pending_apks`/`ota_tmp`; perf (информативно); свежая установка + replay. Находки: (1) демон при очистке ADB TCP перезапускает adbd -> эмулятор на несколько секунд offline и теряется `adb forward`, скрипт делает `adb_sync` (ожидание, `adb root`, forward). (2) «Свежая установка» = нет `config.json`, `secrets.json` И `.last_booted_fw_ver` (`detect_existing_install`, легаси-маркер): без удаления маркера демон считает установку обновлением. (3) mDNS: nc не умеет REUSEPORT, поэтому скрипт собирает NDK-clang зонд (multicast 224.0.0.251:5353, запрос `_services`); системный mdnsd эмулятора сам отвечает с `_adb._tcp`, поэтому считаются только ответы, содержащие hostname станции; контроль — `_wyoming` при включённом Wyoming. (4) `GET /api/config` не существует (404) — конфиг читается через `/api/status.config`. (5) ХВОСТ T-14: в release-бинаре `strings` находит `shell_exec` — это точный текст старого дефолтного промпта в `config.cpp` (миграция `system_prompt_default_v1`, строки 147+), поэтому проверка T-14 «`shell_exec` отсутствует» упадёт; нужно либо сравнивать с хешем старого промпта вместо литерала, либо исключить из проверки (фразы `adb_exec`, «полный ADB и root-доступ», `root-доступ` в бинаре не найдены). (6) Сборка лаунчера: в `launcher/` добавлен gradle wrapper 8.5 (коммит `9a9b52e`), AGP 8.2.2 несовместим с gradle 9.x: `cd launcher && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=$HOME/Android/Sdk ./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug` (wrapper сгенерирован `gradle wrapper --gradle-version 8.5`; дистрибутив скачивается в `~/.gradle/wrapper/dists`; через wrapper проверена только `:app:assembleDebug`). Вывод `m0_e2e.sh` (exit 0, 66 проверок, perf — информативно):
+
+```
+== 0. preconditions
+PASS  adb root shell (uid 0)
+PASS  emulator (ro.kernel.qemu=1)
+== 1. build flags / tools / setup-JSON
+PASS  --list-build-flags marker (SIM:1 emulator build, SHELL:0, ANON:0)
+PASS  --list-build-flags: DEV_AGENT_SHELL=0, ALLOW_ANON_LOOPBACK=0
+PASS  strings: build flags marker with SHELL:0;ANON:0
+PASS  --list-tools has no shell_exec/adb_exec (33 tools)
+3 files pushed, 0 skipped. 0.0 MB/s (402 bytes in 0.043s)
+PASS agent_on_plugins_none tools=33 removed=['adb_exec', 'shell_exec']
+PASS agent_on_plugins_some tools=34 removed=['adb_exec', 'shell_exec']
+PASS agent_off_plugins_none tools=33 removed=[]
+PASS agent_off_plugins_some tools=34 removed=[]
+PASS  setup-JSON vs T-3 vectors: 4 configs differ only by the T-4 removals
+== 2. upgrade from a pre-M0 install
+PASS  agentMode reset (AC-3)
+PASS  wyoming disabled (AC-5)
+PASS  wifiAdbEnabled reset (AC-4)
+PASS  ota.repo replaced by the fork (AC-7)
+PASS  ota.repoTrusted (AC-7)
+PASS  migration ids recorded
+PASS  lastRunVersion = current firmware
+PASS  upgradeNotice.pending after upgrade (AC-8)
+INFO  rc_local gate (emulator has no /vendor/bin/rc_local.sh): attempts=1 migrations=['agent_mode_reset_v1', 'system_prompt_default_v1', 'wyoming_disable_v1', 'wifi_adb_reset_v1', 'ota_repo_fork_v1']
+PASS  audit.log has migration_applied events
+-- permissions / secrets (AC-6)
+PASS  dir mode+owner
+PASS  config.json mode+owner
+PASS  secrets.json mode+owner
+PASS  audit.log mode+owner
+PASS  secrets.json holds E2E-CANARY-GEMINI-KEY
+PASS  config.json has no E2E-CANARY-GEMINI-KEY
+PASS  GET /api/status has no E2E-CANARY-GEMINI-KEY
+PASS  logs have no E2E-CANARY-GEMINI-KEY
+PASS  secrets.json holds E2E-CANARY-MQTT-PASS
+PASS  config.json has no E2E-CANARY-MQTT-PASS
+PASS  GET /api/status has no E2E-CANARY-MQTT-PASS
+PASS  logs have no E2E-CANARY-MQTT-PASS
+PASS  secrets.json holds E2E-CANARY-HA-TOKEN
+PASS  config.json has no E2E-CANARY-HA-TOKEN
+PASS  GET /api/status has no E2E-CANARY-HA-TOKEN
+PASS  logs have no E2E-CANARY-HA-TOKEN
+PASS  geminiApiKeySet flag
+PASS  no stray *.tmp in data dir
+-- ADB (AC-4)
+PASS  service.adb.tcp.port empty
+PASS  persist.adb.tcp.port empty
+PASS  adb connection survived the ADB TCP cleanup
+PASS  no listener on :5555
+-- ports / Host check (AC-5)
+PASS  8080 listens on 127.0.0.1
+PASS  no wildcard :8080 listener
+PASS  Wyoming port 10700 not listening (disabled)
+INFO  listeners: 127.0.0.1:5037 127.0.0.1:8080 
+PASS  LAN address 192.168.232.2:8080 refuses connections (from the station)
+PASS  Host: evil.example -> 403
+PASS  foreign Origin -> 403
+PASS  loopback Host -> 200
+-- upgrade notice ack (AC-8)
+PASS  upgradeNotice.pending false after ack
+PASS  upgradeNotice stays false after restart
+-- manual re-enable survives restart (AC-3, AC-5)
+PASS  agentMode kept after restart
+PASS  wyoming kept after restart
+== 3. mDNS
+PASS  mDNS control: _wyoming announced while Wyoming is enabled
+PASS  mDNS: station answers a _services query (2 responses)
+PASS  mDNS: no _http._tcp
+PASS  mDNS: no _wyoming._tcp (Wyoming off)
+PASS  mDNS: no _adb._tcp (ADB TCP off)
+== 4. APK install
+PASS  pending_apks APK installed via /api/apps/install_path (dir 0711)
+PASS  ota_tmp APK re-install as root (pm install -r -g -d)
+== 5. perf (informative, AVD)
+INFO  perf metrics.p95_status_ms.median = 1.029 (baseline 0.907)
+INFO  perf metrics.vmrss_kb.median = 11884 (baseline 12096)
+INFO  perf metrics.cpu_pct_ws0.median = 0.55 (baseline 0.75)
+INFO  perf metrics.cpu_pct_ws1.median = 0.7 (baseline 0.97)
+== 6. fresh install + contract replay
+PASS  fresh: upgradeNotice not pending (AC-8)
+PASS  fresh: agentMode false (AC-3)
+PASS  fresh: wyoming off, wifiAdb off
+PASS  fresh: ota.repo = fork
+PASS  fresh: lastRunVersion = current
+PASS  fresh: all migration ids recorded without action
+PASS  fresh: no migration_applied events
+PASS  fresh: config.json 0600
+PASS  m0-deltas.json unchanged vs HEAD (last change: 0e245a8)
+   waiting for uptime >= 65 s (replay smoke + OTA background check settle)
+replay: 15 routes, 0 differences
+PASS  replay --deltas m0-deltas.json: 0 differences
+
+m0_e2e: 66 passed, 0 failed
+exit=0
+```

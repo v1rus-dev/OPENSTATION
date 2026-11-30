@@ -438,6 +438,7 @@
 - check:
   - вывод `m0_e2e.sh` (exit 0) записан в `progress.md`
   - (satisfies AC-1 после M0, AC-2 setup-JSON, AC-3…AC-7 в эмуляторе)
+- status: done (1a3a037)
 
 ## T-14 — CI и release-проверки
 - after: T-3, T-4, T-4b, T-7, T-7b, T-11
