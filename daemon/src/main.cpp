@@ -5,6 +5,7 @@
 #include "assistant/tool_declarations.hpp"
 #include "assistant/tls_ws_client.hpp"
 #include "assistant/proxy_selector.hpp"
+#include "api/legacy/status_config_deps.hpp"
 #include "api/legacy_chain.hpp"
 #include "api/middleware/audit.hpp"
 #include "api/middleware/auth.hpp"
@@ -4196,47 +4197,6 @@ fi
     SpotifyMusic spotify_music(g_stop);
     // Transitional (M1 T-6): each branch of the former /api/* if-chain is a named handler h_<route_id> (a branch that
     // served several routes carries the first route_id); legacy_api below keeps the old order. T-5 routes call legacy_api.
-            auto h_get_status = [&](const HttpRequest& req) -> HttpResponse {
-                return HttpResponse::json(build_status_json().dump(-1));
-            };
-            auto h_get_capabilities = [&](const HttpRequest& req) -> HttpResponse {
-                using json::Value;
-                Value cap = Value::make_obj();
-                cap["firmwareVersion"] = Value::make_str(kFirmwareVersion);
-                Value voices = Value::make_arr();
-                struct VoiceMeta { const char* id; const char* label; const char* gender; };
-                static constexpr VoiceMeta kVoices[] = {
-                    {"Aoede", "Аойда · мягкий, естественный", "female"},
-                    {"Kore", "Кора · уверенный, тёплый", "female"},
-                    {"Leda", "Леда · звонкий, молодой", "female"},
-                    {"Zephyr", "Зефир · лёгкий, дружелюбный", "female"},
-                    {"Puck", "Пак · живой, энергичный", "male"},
-                    {"Charon", "Харон · глубокий, спокойный", "male"},
-                    {"Fenrir", "Фенрир · выразительный, низкий", "male"},
-                    {"Orus", "Орус · твёрдый, ровный", "male"}
-                };
-                for (const auto& vm : kVoices) {
-                    Value o = Value::make_obj();
-                    o["id"] = Value::make_str(vm.id);
-                    o["label"] = Value::make_str(vm.label);
-                    o["gender"] = Value::make_str(vm.gender);
-                    voices.push(std::move(o));
-                }
-                cap["voices"] = std::move(voices);
-                auto make_str_arr = [](std::initializer_list<const char*> items) {
-                    Value a = Value::make_arr();
-                    for (const char* s : items) a.push(Value::make_str(s));
-                    return a;
-                };
-                cap["audioRoutes"] = make_str_arr({"auto", "speakers", "headphones", "both", "hdmi"});
-                cap["eqPresets"] = make_str_arr({"balanced", "flat", "bass_boost", "vocal", "night", "rock", "electronic", "custom"});
-                cap["ledModes"] = make_str_arr({"off", "solid", "breathe", "rainbow", "spinner", "music", "voice"});
-                cap["screenModes"] = make_str_arr({"off", "clock", "text", "spectrum", "snake"});
-                cap["clockStyles"] = make_str_arr({"classic", "minimal", "bold", "seconds", "binary", "neon", "retro", "matrix", "yandex1", "yandex2", "yandex3"});
-                cap["visualizerStyles"] = make_str_arr({"pulse_bars", "beat_wave", "bass_nova", "mirror_meter", "spark_burst", "vu_plasma", "track_title", "stock_wave", "stock_pads", "stock_bricks", "stock_fluid"});
-                cap["inputActions"] = make_str_arr({"assistant", "play_pause", "next", "prev", "mic_mute", "led_cycle", "bt_toggle", "launcher", "stop_alarm", "vol_up", "vol_down", "none"});
-                return HttpResponse::json(cap.dump(-1));
-            };
             auto h_any_music_spotify_prefix = [&](const HttpRequest& req) -> HttpResponse {
                 return spotify_music.handle(req);
             };
@@ -4259,36 +4219,6 @@ fi
             };
             auto h_post_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
                 return media_receivers.handle_post(req, {});
-            };
-            auto h_post_config = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v)) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                std::lock_guard<std::mutex> apply_lk(config_apply_mu);
-                DaemonConfig c;
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    const std::string prev_name = cfg.assistant.name;
-                    const std::string prev_kws = cfg.assistant.kws_keywords;
-                    // AC-6: `before` is taken under cfg_mu ahead of from_json; the destination
-                    // binding runs under the same lock, ahead of apply_hw_config below.
-                    const DaemonConfig before = cfg;
-                    cfg.from_json(v);
-                    apply_secret_bindings(before, cfg, v);
-                    if (cfg.assistant.name != prev_name && cfg.assistant.kws_keywords == prev_kws) {
-                        cfg.assistant.kws_keywords = cfg.assistant.name;
-                        cfg.sanitize_and_validate();
-                    }
-                    c = cfg;
-                }
-                apply_hw_config(c, inputs.headphone_plugged());
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    c = cfg;
-                }
-                save_cfg(c);
-                return HttpResponse::json(build_status_json().dump(-1));
             };
             auto h_post_led_calibrate = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
@@ -4553,86 +4483,6 @@ fi
                     if (!pjson.is_null()) res["plugin"] = std::move(pjson);
                     return HttpResponse::json(res.dump(-1), ok ? 200 : 400);
                 };
-            auto h_get_weather = [&](const HttpRequest& req) -> HttpResponse {
-                std::string city = url_decode_str(get_query_param(req.query, "city"));
-                int days = 3;
-                std::string ds = get_query_param(req.query, "days");
-                if (!ds.empty()) days = std::clamp(atoi(ds.c_str()), 1, 3);
-                bool silent = (get_query_param(req.query, "silent") == "1");
-
-                std::string fb_city;
-                double fb_lat = 0.0, fb_lon = 0.0;
-                bool auto_det = true;
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    auto_det = cfg.location.auto_detect;
-                    fb_city = !cfg.location.city.empty() ? cfg.location.city : cfg.location.resolved_city;
-                    if (cfg.location.city.empty()) {
-                        fb_lat = cfg.location.lat;
-                        fb_lon = cfg.location.lon;
-                    }
-                }
-                if (city.empty() && fb_city.empty() && fb_lat == 0.0 && fb_lon == 0.0 && auto_det) {
-                    GeoLocationResult geo = detect_location_by_ip(&g_stop);
-                    if (geo.ok) {
-                        fb_city = geo.city;
-                        fb_lat = geo.lat;
-                        fb_lon = geo.lon;
-                        DaemonConfig c;
-                        {
-                            std::lock_guard<std::mutex> lk(cfg_mu);
-                            cfg.location.resolved_city = geo.city;
-                            cfg.location.resolved_country = geo.country;
-                            cfg.location.resolved_epoch = static_cast<int64_t>(std::time(nullptr));
-                            if (cfg.location.city.empty()) {
-                                cfg.location.lat = geo.lat;
-                                cfg.location.lon = geo.lon;
-                            }
-                            cfg.sanitize_and_validate();
-                            c = cfg;
-                        }
-                        save_cfg(c);
-                        push_style_sync_to_launcher(c);
-                    }
-                }
-                json::Value wres = tool_get_weather(city, days, fb_lat, fb_lon, fb_city, &g_stop);
-                if (wres.get("ok") && wres.get("ok")->as_bool(false)) {
-                    trigger_weather_visuals(wres, !silent);
-                }
-                return HttpResponse::json(wres.dump(-1), (wres.get("ok") && wres.get("ok")->as_bool(false)) ? 200 : 502);
-            };
-            auto h_post_location_detect = [&](const HttpRequest& req) -> HttpResponse {
-                GeoLocationResult geo = detect_location_by_ip(&g_stop);
-                if (!geo.ok) {
-                    json::Value err = json::Value::make_obj();
-                    err["ok"] = json::Value::make_bool(false);
-                    err["error"] = json::Value::make_str(geo.error.empty() ? "IP geolocation failed" : geo.error);
-                    return HttpResponse::json(err.dump(-1), 502);
-                }
-                DaemonConfig c;
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    cfg.location.auto_detect = true;
-                    cfg.location.city.clear();
-                    cfg.location.resolved_city = geo.city;
-                    cfg.location.resolved_country = geo.country;
-                    cfg.location.resolved_epoch = static_cast<int64_t>(std::time(nullptr));
-                    cfg.location.lat = geo.lat;
-                    cfg.location.lon = geo.lon;
-                    cfg.sanitize_and_validate();
-                    c = cfg;
-                }
-                save_cfg(c);
-                push_style_sync_to_launcher(c);
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(true);
-                out["city"] = json::Value::make_str(geo.city);
-                out["country"] = json::Value::make_str(geo.country);
-                out["lat"] = json::Value::make_num(geo.lat);
-                out["lon"] = json::Value::make_num(geo.lon);
-                out["location"] = c.to_json()["location"];
-                return HttpResponse::json(out.dump(-1));
-            };
             auto h_post_audio_eq = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
@@ -5904,15 +5754,6 @@ fi
                 }
                 return HttpResponse::json("{\"ok\":true}");
             };
-            auto h_get_logs = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value arr = json::Value::make_arr();
-                for (const auto& l : Logger::instance().recent(150)) {
-                    arr.push(json::Value::make_str(l));
-                }
-                json::Value out = json::Value::make_obj();
-                out["logs"] = std::move(arr);
-                return HttpResponse::json(out.dump(-1));
-            };
 
     // Route table (M1 T-7): every row of the generated legacy_route_table.inc gets its handler by route_id; a row
     // without a handler (or a handler without a row) is fatal at startup (default-deny, AC-12).
@@ -5921,12 +5762,11 @@ fi
     auto bind_route = [&](const char* route_id, std::function<HttpResponse(const HttpRequest&)> fn) {
         api_router.bind_handler(route_id, [fn = std::move(fn)](const HttpRequest& r, const api::AuthContext&) { return fn(r); });
     };
-    bind_route("get_status", h_get_status);
-    bind_route("get_capabilities", h_get_capabilities);
+    api::legacy::StatusConfigDeps status_config_deps{apply_hw_config, build_status_json, cfg, cfg_mu, config_apply_mu, inputs, kFirmwareVersion, push_style_sync_to_launcher, save_cfg, trigger_weather_visuals};
+    api::legacy::register_status_config_routes(api_router, status_config_deps);
     bind_route("any_music_spotify_prefix", h_any_music_spotify_prefix);
     bind_route("get_music_receivers", h_get_music_receivers);
     bind_route("post_music_receivers", h_post_music_receivers);
-    bind_route("post_config", h_post_config);
     bind_route("post_led_calibrate", h_post_led_calibrate);
     bind_route("post_bluetooth_toggle", h_post_bluetooth_toggle);
     bind_route("post_bluetooth_discoverable", h_post_bluetooth_discoverable);
@@ -5940,8 +5780,6 @@ fi
     bind_route("post_misc_dismiss", h_post_misc_dismiss);
     bind_route("post_misc_flash", h_post_misc_flash);
     bind_route("get_plugins", h_get_plugins);
-    bind_route("get_weather", h_get_weather);
-    bind_route("post_location_detect", h_post_location_detect);
     bind_route("post_audio_eq", h_post_audio_eq);
     bind_route("post_audio_route", h_post_audio_route);
     bind_route("post_audio_reload_eq", h_post_audio_reload_eq);
@@ -6001,7 +5839,6 @@ fi
     bind_route("post_apps_cache", h_post_apps_cache);
     bind_route("get_apps", h_get_apps);
     bind_route("post_apps_launch", h_post_apps_launch);
-    bind_route("get_logs", h_get_logs);
     bind_route("get_music_spotify_status", h_any_music_spotify_prefix);
     bind_route("get_music_spotify_callback", h_any_music_spotify_prefix);
     bind_route("get_music_provider", h_any_music_spotify_prefix);

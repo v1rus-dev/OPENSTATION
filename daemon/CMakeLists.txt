@@ -124,6 +124,8 @@ if(ANDROID)
         src/web/http_ws_server.cpp
         src/api/router.cpp
         src/api/scope_predicates.cpp
+        src/api/legacy/status_config_routes.cpp
+        src/api/legacy/status_config_routes.cpp
         src/api/middleware/host_check.cpp
         src/api/middleware/auth.cpp
         src/api/middleware/scope.cpp
