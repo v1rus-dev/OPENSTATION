@@ -61,6 +61,10 @@ public:
     void broadcast_ws_audio(const int16_t* pcm, size_t samples);
     size_t ws_client_count() const;
 
+    // Actual bound endpoint of the listening socket (getsockname). port() resolves port 0 requests.
+    int port() const { return port_; }
+    std::string listen_address() const;
+
 private:
     struct WsClient {
         int fd = -1;

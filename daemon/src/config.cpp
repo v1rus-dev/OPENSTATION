@@ -882,7 +882,8 @@ bool is_upgrade(bool existing_install, const std::string& last_run_version, cons
 }
 
 const std::vector<std::string>& security_migration_ids() {
-    static const std::vector<std::string> ids = {"agent_mode_reset_v1", "system_prompt_default_v1"};
+    static const std::vector<std::string> ids = {"agent_mode_reset_v1", "system_prompt_default_v1",
+                                                  "wyoming_disable_v1", "wifi_adb_reset_v1"};
     return ids;
 }
 
@@ -915,6 +916,14 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
                 } else if (cur == trim_ws(kOldLauncherUniversalPrompt)) {
                     cfg.assistant.system_prompt = kNewLauncherUniversalPrompt;
                 } // else: user-customized prompt, left unchanged
+            } else if (id == "wyoming_disable_v1") {
+                // Pre-M0 builds listened for Wyoming on the LAN by default; switch it off once.
+                // A later manual enable is kept because the id stays recorded.
+                cfg.wyoming.enabled = false;
+            } else if (id == "wifi_adb_reset_v1") {
+                // Pre-M0 builds could persist network.wifiAdbEnabled=true; reset once (AC-4).
+                // A later manual enable is kept because the id stays recorded.
+                cfg.network.wifi_adb_enabled = false;
             }
             applied.push_back(id);
             audit_append("migration_applied", {{"id", id}});

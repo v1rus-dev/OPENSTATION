@@ -39,6 +39,16 @@
       "path": "wifiAdb.persistPort",
       "ac": "AC-4",
       "note": "T-6: daemon clears persist.adb.tcp.port at start while wifiAdbEnabled=false (baseline emulator had 5555)."
+    },
+    {
+      "path": "wyoming.enabled",
+      "ac": "AC-5",
+      "note": "T-8: Wyoming is opt-in (default false); old installs switched off once by wyoming_disable_v1."
+    },
+    {
+      "path": "config.wyoming.enabled",
+      "ac": "AC-5",
+      "note": "T-8: same as wyoming.enabled, config mirror."
     }
   ]
 }

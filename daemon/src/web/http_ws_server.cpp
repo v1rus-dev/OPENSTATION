@@ -142,7 +142,8 @@ bool HttpWsServer::start(int port, ApiHandler api_cb, WsCmdHandler ws_cb) {
 
     struct sockaddr_in addr {};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    // M0 AC-5: loopback only. LAN clients reach the API through the authenticated listener (later M0 tasks).
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons(static_cast<uint16_t>(port_));
     if (bind(listen_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
         LOGE("HttpServer", "bind(:%d) failed: %s", port_, strerror(errno));
@@ -157,10 +158,28 @@ bool HttpWsServer::start(int port, ApiHandler api_cb, WsCmdHandler ws_cb) {
         return false;
     }
 
+    if (port_ == 0) {
+        struct sockaddr_in bound {};
+        socklen_t blen = sizeof(bound);
+        if (getsockname(listen_fd_, reinterpret_cast<struct sockaddr*>(&bound), &blen) == 0) {
+            port_ = ntohs(bound.sin_port);
+        }
+    }
+
     running_.store(true);
     accept_thread_ = std::thread(&HttpWsServer::accept_loop, this);
-    LOGI("HttpServer", "Listening on http://0.0.0.0:%d", port_);
+    LOGI("HttpServer", "Listening on http://127.0.0.1:%d", port_);
     return true;
+}
+
+std::string HttpWsServer::listen_address() const {
+    if (listen_fd_ < 0) return "";
+    struct sockaddr_in bound {};
+    socklen_t blen = sizeof(bound);
+    if (getsockname(listen_fd_, reinterpret_cast<struct sockaddr*>(&bound), &blen) != 0) return "";
+    char buf[INET_ADDRSTRLEN] = {};
+    if (!inet_ntop(AF_INET, &bound.sin_addr, buf, sizeof(buf))) return "";
+    return buf;
 }
 
 void HttpWsServer::stop() {
@@ -461,6 +480,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     bool is_ws = false;
     std::string ws_key;
     std::string ws_protocol;
+    std::string sec_fetch_site;
     size_t pos = line_end == std::string::npos ? hdr_block.size() : line_end + 2;
     while (pos < hdr_block.size()) {
         size_t next = hdr_block.find("\r\n", pos);
@@ -482,6 +502,8 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
                 req.host = v;
             } else if (k == "origin") {
                 req.origin = v;
+            } else if (k == "sec-fetch-site") {
+                sec_fetch_site = v;
             } else if (k == "content-type") {
                 req.content_type = v;
             } else if (k == "if-none-match") {
@@ -513,6 +535,37 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
             send_all(cfd, r.body.data(), r.body.size());
         }
     };
+
+    // Host/Origin check (M0 AC-13 host_check, loopback listener): blocks DNS rebinding and cross-site
+    // requests from a browser on this device. Runs before the WS upgrade and before any route.
+    {
+        const bool http10 = req_line.size() >= 8 && req_line.compare(req_line.size() - 8, 8, "HTTP/1.0") == 0;
+        auto lower = [](std::string x) {
+            for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return x;
+        };
+        const std::string pt = std::to_string(port_);
+        const std::string host = lower(req.host);
+        const std::string origin = lower(req.origin);
+        bool host_ok = host == "127.0.0.1:" + pt || host == "localhost:" + pt;
+        // The spotter sends HTTP/1.0 with a bare "Host: 127.0.0.1" (no port) or no Host at all; a browser
+        // sends a portless Host only for port 80, so this is not a DNS-rebinding hole for port 8080.
+        if (http10 && (req.host.empty() || host == "127.0.0.1" || host == "localhost")) host_ok = true;
+        if (req.host.empty() && !http10) {
+            write_http_response(HttpResponse::json("{\"error\":\"bad_request\"}", 400));
+            return;
+        }
+        if (!host_ok) {
+            write_http_response(HttpResponse::json("{\"error\":\"host_forbidden\"}", 403));
+            return;
+        }
+        const bool origin_ok = req.origin.empty() || origin == "http://127.0.0.1:" + pt ||
+                               origin == "http://localhost:" + pt;
+        if (!origin_ok || lower(sec_fetch_site) == "cross-site") {
+            write_http_response(HttpResponse::json("{\"error\":\"origin_forbidden\"}", 403));
+            return;
+        }
+    }
 
     // WebSocket upgrade path
     if (is_ws && req.path == "/ws" && !ws_key.empty()) {

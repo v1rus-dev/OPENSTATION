@@ -102,6 +102,42 @@ int main() {
         assert(has(c, "agent_mode_reset_v1") && has(c, "system_prompt_default_v1"));
     }
 
+    // --- wyoming_disable_v1 / wifi_adb_reset_v1 (AC-5, AC-4) ---
+    {   // fresh install: values untouched, ids recorded
+        DaemonConfig c;
+        c.wyoming.enabled = true;
+        c.network.wifi_adb_enabled = true;
+        assert(run_security_migrations(c, false).empty());
+        assert(c.wyoming.enabled == true && c.network.wifi_adb_enabled == true);
+        assert(has(c, "wyoming_disable_v1") && has(c, "wifi_adb_reset_v1"));
+    }
+    {   // upgrade: both reset once and reported
+        DaemonConfig c;
+        c.wyoming.enabled = true;
+        c.network.wifi_adb_enabled = true;
+        auto applied = run_security_migrations(c, true);
+        assert(c.wyoming.enabled == false && c.network.wifi_adb_enabled == false);
+        assert(std::find(applied.begin(), applied.end(), "wyoming_disable_v1") != applied.end());
+        assert(std::find(applied.begin(), applied.end(), "wifi_adb_reset_v1") != applied.end());
+        // manual re-enable survives later starts
+        c.wyoming.enabled = true;
+        c.network.wifi_adb_enabled = true;
+        assert(run_security_migrations(c, true).empty());
+        assert(run_security_migrations(c, false).empty());
+        assert(c.wyoming.enabled == true && c.network.wifi_adb_enabled == true);
+    }
+    {   // upgrade from a config that recorded only the T-5 ids: only the new two run
+        DaemonConfig c;
+        c.security.migrations = {"agent_mode_reset_v1", "system_prompt_default_v1"};
+        c.assistant.agent_mode = true;
+        c.wyoming.enabled = true;
+        c.network.wifi_adb_enabled = true;
+        auto applied = run_security_migrations(c, true);
+        assert(applied.size() == 2);
+        assert(c.assistant.agent_mode == true);
+        assert(c.wyoming.enabled == false && c.network.wifi_adb_enabled == false);
+    }
+
     // --- upgrade with agentMode=true ---
     {
         DaemonConfig c;

@@ -136,7 +136,7 @@ struct AssistantConfig {
 };
 
 struct WyomingConfig {
-    bool enabled = true;
+    bool enabled = false; // M0 AC-5: LAN-exposed listener is opt-in
     int port = 10700;
     std::string device_name = "Station Max";
     bool always_stream = false;       // true for HA openWakeWord continuous stream, false for VAD/Button
@@ -230,7 +230,7 @@ bool detect_existing_install(bool loaded_cfg, const std::string& secrets_path, c
 bool is_upgrade(bool existing_install, const std::string& last_run_version, const std::string& current_version);
 
 // Ids of the one-shot security migrations implemented so far. Later M0 tasks append their ids
-// (wyoming_disable_v1, ota_repo_fork_v1, rc_local_adb_gate_v1, ...) together with the migration itself.
+// (ota_repo_fork_v1, rc_local_adb_gate_v1, ...) together with the migration itself.
 const std::vector<std::string>& security_migration_ids();
 
 // Runs the pure config-rewrite security migrations. Only acts when `upgrade`; each is idempotent

@@ -35,8 +35,8 @@ set(USE_STATIC_MBEDTLS_LIBRARY ON CACHE BOOL "" FORCE)
 set(USE_SHARED_MBEDTLS_LIBRARY OFF CACHE BOOL "" FORCE)
 add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/mbedtls" "${CMAKE_CURRENT_BINARY_DIR}/mbedtls" EXCLUDE_FROM_ALL)
 
-if(ANDROID)
-    # Generate embedded Web UI C++ header from daemon/web_ui/
+if(ANDROID OR OPENSTATION_BUILD_TESTS)
+    # Generate embedded Web UI C++ header from daemon/web_ui/ (also on host: http_bind_test links http_ws_server.cpp)
     set(WEB_UI_DIR "${CMAKE_CURRENT_SOURCE_DIR}/web_ui")
     set(WEB_ASSETS_HDR "${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.hpp")
     file(GLOB_RECURSE WEB_UI_ASSETS CONFIGURE_DEPENDS "${WEB_UI_DIR}/*")
@@ -52,7 +52,10 @@ if(ANDROID)
         COMMENT "Embedding Web UI assets into web_assets.hpp"
         VERBATIM
     )
+    add_custom_target(web_assets_gen DEPENDS "${WEB_ASSETS_HDR}")
+endif()
 
+if(ANDROID)
     add_executable(openstationd
         src/main.cpp
         src/config.cpp
@@ -181,6 +184,7 @@ if(OPENSTATION_BUILD_TESTS)
         live_turn_policy_test
         local_address_test
         loopback_channels_test
+        mdns_services_test
         playback_gap_policy_test
         quick_media_commands_test
         remote_keys_test
@@ -228,6 +232,14 @@ if(OPENSTATION_BUILD_TESTS)
         )
         find_package(Threads REQUIRED)
         target_link_libraries(timer_manager_test PRIVATE Threads::Threads)
+
+        openstation_add_test(http_bind_test
+            tests/http_bind_test.cpp
+            src/web/http_ws_server.cpp
+        )
+        add_dependencies(http_bind_test web_assets_gen)
+        target_include_directories(http_bind_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_link_libraries(http_bind_test PRIVATE Threads::Threads)
 
         openstation_add_test(wyoming_handshake_test
             tests/wyoming_handshake_test.cpp

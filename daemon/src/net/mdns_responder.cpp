@@ -1,5 +1,6 @@
 #include "net/mdns_responder.hpp"
 #include "net/local_address.hpp"
+#include "net/mdns_services.hpp"
 #include "utils/logger.hpp"
 
 #include <arpa/inet.h>
@@ -106,7 +107,7 @@ bool MdnsResponder::start(const std::string& hostname, int web_port, int wyoming
         std::lock_guard<std::mutex> lk(mu_);
         hostname_ = sanitize_label(hostname);
         web_port_ = web_port;
-        wyoming_port_ = wyoming_port;
+        wyoming_port_ = mdns_port_valid(wyoming_port) ? wyoming_port : 0;
         adb_port_ = (adb_port > 0 && adb_port <= 65535) ? adb_port : 0;
         sock_fd_ = socket(AF_INET, SOCK_DGRAM, 0);
     }
@@ -143,8 +144,8 @@ bool MdnsResponder::start(const std::string& hostname, int web_port, int wyoming
 
     running_.store(true);
     worker_ = std::thread(&MdnsResponder::worker_loop, this);
-    LOGI("mDNS", "Responder active (%s.local, _http._tcp:%d, _wyoming._tcp:%d, _adb._tcp:%d)",
-         hostname_.c_str(), web_port_, wyoming_port_, adb_port_);
+    LOGI("mDNS", "Responder active (%s.local, _wyoming._tcp:%d, _adb._tcp:%d; 0 = not advertised)",
+         hostname_.c_str(), wyoming_port_, adb_port_);
     return true;
 }
 
@@ -203,6 +204,18 @@ void MdnsResponder::update_adb_port(int adb_port) {
     } else {
         LOGI("mDNS", "Stopped advertising _adb._tcp.local");
     }
+}
+
+void MdnsResponder::update_wyoming_port(int wyoming_port) {
+    const int next = mdns_port_valid(wyoming_port) ? wyoming_port : 0;
+    int prev = 0;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        prev = wyoming_port_;
+        wyoming_port_ = next;
+    }
+    // No goodbye packet when turning off: the old _wyoming records simply expire (TTL 120 s).
+    if (running_.load() && prev != next) send_announcement(120);
 }
 
 void MdnsResponder::announce_now() {
@@ -286,14 +299,12 @@ void MdnsResponder::send_announcement(uint32_t ttl_sec) {
     std::lock_guard<std::mutex> slk(send_mu_);
     std::string host;
     int fd = -1;
-    int web_port = 8080;
-    int wyoming_port = 10700;
+    int wyoming_port = 0;
     int adb_port = 0;
     {
         std::lock_guard<std::mutex> lk(mu_);
         fd = sock_fd_;
         host = hostname_;
-        web_port = web_port_;
         wyoming_port = wyoming_port_;
         adb_port = adb_port_;
     }
@@ -306,14 +317,13 @@ void MdnsResponder::send_announcement(uint32_t ttl_sec) {
     if (inet_pton(AF_INET, ip_str.c_str(), &ina) != 1) return;
 
     std::string fqdn = host + ".local";
-    std::string http_svc = "_http._tcp.local";
-    std::string http_inst = host + "._http._tcp.local";
     std::string wyo_svc = "_wyoming._tcp.local";
     std::string wyo_inst = host + "._wyoming._tcp.local";
     std::string adb_svc = "_adb._tcp.local";
     std::string adb_inst = host + "._adb._tcp.local";
 
-    const uint16_t ancount = (adb_port > 0) ? 10 : 7;
+    const MdnsServices svcs = mdns_services(wyoming_port, adb_port);
+    const uint16_t ancount = mdns_answer_count(svcs);
 
     // Build unsolicited DNS mDNS response (QR=1, AA=1)
     std::vector<uint8_t> pkt;
@@ -330,50 +340,30 @@ void MdnsResponder::send_announcement(uint32_t ttl_sec) {
     const uint8_t* ipb = reinterpret_cast<const uint8_t*>(&ina.s_addr);
     pkt.insert(pkt.end(), ipb, ipb + 4);
 
-    // 2. PTR _http._tcp.local -> <host>._http._tcp.local
-    std::vector<uint8_t> ptr_http;
-    append_dns_name(ptr_http, http_inst);
-    append_rr_header(pkt, http_svc, 12, 0x0001, ttl_sec, static_cast<uint16_t>(ptr_http.size()));
-    pkt.insert(pkt.end(), ptr_http.begin(), ptr_http.end());
+    if (svcs.wyoming) {
+        // 5. PTR _wyoming._tcp.local -> <host>._wyoming._tcp.local
+        std::vector<uint8_t> ptr_wyo;
+        append_dns_name(ptr_wyo, wyo_inst);
+        append_rr_header(pkt, wyo_svc, 12, 0x0001, ttl_sec, static_cast<uint16_t>(ptr_wyo.size()));
+        pkt.insert(pkt.end(), ptr_wyo.begin(), ptr_wyo.end());
 
-    // 3. SRV <host>._http._tcp.local
-    std::vector<uint8_t> srv_http;
-    append_u16(srv_http, 0);
-    append_u16(srv_http, 0);
-    append_u16(srv_http, static_cast<uint16_t>(web_port));
-    append_dns_name(srv_http, fqdn);
-    append_rr_header(pkt, http_inst, 33, 0x8001, ttl_sec, static_cast<uint16_t>(srv_http.size()));
-    pkt.insert(pkt.end(), srv_http.begin(), srv_http.end());
+        // 6. SRV _wyoming
+        std::vector<uint8_t> srv_wyo;
+        append_u16(srv_wyo, 0);
+        append_u16(srv_wyo, 0);
+        append_u16(srv_wyo, static_cast<uint16_t>(wyoming_port));
+        append_dns_name(srv_wyo, fqdn);
+        append_rr_header(pkt, wyo_inst, 33, 0x8001, ttl_sec, static_cast<uint16_t>(srv_wyo.size()));
+        pkt.insert(pkt.end(), srv_wyo.begin(), srv_wyo.end());
 
-    // 4. TXT _http
-    std::vector<uint8_t> txt_http;
-    append_txt_str(txt_http, "path=/");
-    append_txt_str(txt_http, "model=Yandex Station Max");
-    append_rr_header(pkt, http_inst, 16, 0x8001, ttl_sec, static_cast<uint16_t>(txt_http.size()));
-    pkt.insert(pkt.end(), txt_http.begin(), txt_http.end());
+        // 7. TXT _wyoming
+        std::vector<uint8_t> txt_wyo;
+        append_txt_str(txt_wyo, "type=satellite");
+        append_rr_header(pkt, wyo_inst, 16, 0x8001, ttl_sec, static_cast<uint16_t>(txt_wyo.size()));
+        pkt.insert(pkt.end(), txt_wyo.begin(), txt_wyo.end());
+    }
 
-    // 5. PTR _wyoming._tcp.local -> <host>._wyoming._tcp.local
-    std::vector<uint8_t> ptr_wyo;
-    append_dns_name(ptr_wyo, wyo_inst);
-    append_rr_header(pkt, wyo_svc, 12, 0x0001, ttl_sec, static_cast<uint16_t>(ptr_wyo.size()));
-    pkt.insert(pkt.end(), ptr_wyo.begin(), ptr_wyo.end());
-
-    // 6. SRV _wyoming
-    std::vector<uint8_t> srv_wyo;
-    append_u16(srv_wyo, 0);
-    append_u16(srv_wyo, 0);
-    append_u16(srv_wyo, static_cast<uint16_t>(wyoming_port));
-    append_dns_name(srv_wyo, fqdn);
-    append_rr_header(pkt, wyo_inst, 33, 0x8001, ttl_sec, static_cast<uint16_t>(srv_wyo.size()));
-    pkt.insert(pkt.end(), srv_wyo.begin(), srv_wyo.end());
-
-    // 7. TXT _wyoming
-    std::vector<uint8_t> txt_wyo;
-    append_txt_str(txt_wyo, "type=satellite");
-    append_rr_header(pkt, wyo_inst, 16, 0x8001, ttl_sec, static_cast<uint16_t>(txt_wyo.size()));
-    pkt.insert(pkt.end(), txt_wyo.begin(), txt_wyo.end());
-
-    if (adb_port > 0) {
+    if (svcs.adb) {
         // 8. PTR _adb._tcp.local -> <host>._adb._tcp.local
         std::vector<uint8_t> ptr_adb;
         append_dns_name(ptr_adb, adb_inst);
@@ -429,14 +419,15 @@ void MdnsResponder::worker_loop() {
                 for (char& c : raw) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 std::string host;
                 int adb_port = 0;
+                int wyoming_port = 0;
                 {
                     std::lock_guard<std::mutex> lk(mu_);
                     host = hostname_;
                     adb_port = adb_port_;
+                    wyoming_port = wyoming_port_;
                 }
                 if (raw.find(host) != std::string::npos ||
-                    raw.find("_wyoming") != std::string::npos ||
-                    raw.find("_http") != std::string::npos ||
+                    (wyoming_port > 0 && raw.find("_wyoming") != std::string::npos) ||
                     raw.find("_services") != std::string::npos ||
                     (adb_port > 0 && raw.find("_adb") != std::string::npos)) {
                     send_announcement(120);

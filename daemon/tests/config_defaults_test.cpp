@@ -18,6 +18,16 @@ int main() {
     assert(d.security.migrations.empty());
     assert(d.security.legacy_loopback_auth == "off");
     assert(d.ui.last_run_version.empty());
+    assert(d.wyoming.enabled == false);            // AC-5: opt-in
+    assert(d.network.wifi_adb_enabled == false);   // AC-4: opt-in
+    // The default is independent of the JSON round-trip: an empty config object keeps it off.
+    {
+        json::Value empty;
+        assert(json::Parser::parse("{}", empty));
+        DaemonConfig e;
+        e.from_json(empty);
+        assert(e.wyoming.enabled == false);
+    }
     assert(d.ui.security_notice_shown == false);
     // The new default prompt must not advertise root access or shell_exec.
     assert(d.assistant.system_prompt.find("root") == std::string::npos);

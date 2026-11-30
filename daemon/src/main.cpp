@@ -1124,6 +1124,7 @@ int main(int argc, char** argv) {
         assistant.set_mic_sensitivity(c.audio.mic_sensitivity);
         wyoming.update_config(c.wyoming);
         mdns.update_hostname(c.device_hostname);
+        mdns.update_wyoming_port(c.wyoming.enabled ? c.wyoming.port : 0);
         adb_mgr.update_config(c.network, c.device_hostname);
         mqtt.update_config(c.mqtt);
         ota.update_config(c.ota);
@@ -3821,7 +3822,8 @@ fi
         http.broadcast_ws_audio(pcm, samples);
     });
 
-    mdns.start(start_cfg.device_hostname, start_cfg.web_port, start_cfg.wyoming.port);
+    // _wyoming._tcp only while Wyoming is enabled; _adb._tcp arrives via update_adb_port (0 while wifiAdb is off).
+    mdns.start(start_cfg.device_hostname, start_cfg.web_port, start_cfg.wyoming.enabled ? start_cfg.wyoming.port : 0);
     adb_mgr.start(start_cfg.network, start_cfg.device_hostname, [&](int adb_port) {
         mdns.update_adb_port(adb_port);
     });

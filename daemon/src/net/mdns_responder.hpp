@@ -13,10 +13,12 @@ public:
     MdnsResponder() = default;
     ~MdnsResponder();
 
+    // web_port is kept for API compatibility; _http._tcp is no longer announced (M0). wyoming_port/adb_port: 0 = not advertised.
     bool start(const std::string& hostname, int web_port, int wyoming_port, int adb_port = 0);
     void stop();
     void update_hostname(const std::string& hostname);
     void update_adb_port(int adb_port);
+    void update_wyoming_port(int wyoming_port); // 0 = stop advertising _wyoming._tcp
     void announce_now();
     static std::string detect_local_ipv4();
 
@@ -29,7 +31,7 @@ private:
     std::string hostname_ = "station-max";
     std::string joined_ip_;
     int web_port_ = 8080;
-    int wyoming_port_ = 10700;
+    int wyoming_port_ = 0;
     int adb_port_ = 0;
     int sock_fd_ = -1;
     std::mutex mu_;
