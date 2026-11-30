@@ -53,6 +53,22 @@ if(ANDROID OR OPENSTATION_BUILD_TESTS)
         VERBATIM
     )
     add_custom_target(web_assets_gen DEPENDS "${WEB_ASSETS_HDR}")
+
+    # Canonical rc_local block (scripts/templates/rc_local_block.sh) embedded by the daemon for the
+    # rc_local migration (T-7b); generated, never stored in the repository.
+    set(RC_LOCAL_TEMPLATE "${CMAKE_CURRENT_SOURCE_DIR}/../scripts/templates/rc_local_block.sh")
+    set(RC_LOCAL_BLOCK_INC "${CMAKE_CURRENT_BINARY_DIR}/generated/rc_local_block.inc")
+    add_custom_command(
+        OUTPUT "${RC_LOCAL_BLOCK_INC}"
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_text.py"
+                "${RC_LOCAL_TEMPLATE}" "${RC_LOCAL_BLOCK_INC}"
+        DEPENDS
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/embed_text.py"
+            "${RC_LOCAL_TEMPLATE}"
+        COMMENT "Embedding rc_local block template into rc_local_block.inc"
+        VERBATIM
+    )
+    add_custom_target(rc_local_block_gen ALL DEPENDS "${RC_LOCAL_BLOCK_INC}")
 endif()
 
 if(ANDROID)

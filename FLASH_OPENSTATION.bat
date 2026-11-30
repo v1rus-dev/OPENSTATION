@@ -44,7 +44,7 @@ if "%ST_IP%"=="" (
     goto MODE_USB
 )
 echo [*] Подключение по Wi-Fi к %ST_IP%:5555 и прошивка...
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\deploy.ps1" -UseFirmware -Interactive -DeviceSerial "%ST_IP%"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\deploy.ps1" -UseFirmware -Interactive -DeviceSerial "%ST_IP%" -KeepWifiAdb
 goto CHECK_RC
 
 :MODE_BUILD

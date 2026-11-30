@@ -8,6 +8,9 @@
   .\scripts\deploy.ps1 -UsePrebuilt -DeviceSerial 192.168.0.20 -GeminiApiKey "ВАШ_GEMINI_API_KEY"
 .EXAMPLE
   .\scripts\deploy.ps1 -Transport ssh -SshHost 127.0.0.1 -SshPort 2222 -SshUser root
+.PARAMETER KeepWifiAdb
+  Оставить ADB по Wi-Fi (TCP): seed-конфиг получает network.wifiAdbEnabled=true и создаётся маркер adb_tcp_enabled.
+  По умолчанию ADB по TCP на станции выключен.
 #>
 [CmdletBinding()]
 param(
@@ -28,7 +31,8 @@ param(
     [switch]$UsePrebuilt,
     [switch]$SkipBuild,
     [switch]$NoReboot,
-    [switch]$Interactive
+    [switch]$Interactive,
+    [switch]$KeepWifiAdb
 )
 
 $ErrorActionPreference = "Stop"
@@ -382,6 +386,29 @@ chmod 644 $qStage
         throw "Не удалось скачать файл через SSH: $RemotePath"
     }
     [System.IO.File]::WriteAllBytes($LocalPath, [Convert]::FromBase64String($b64Out))
+}
+
+function Read-StationSecrets {
+    $txt = ((Invoke-AdbSh "cat /data/local/openstation/secrets.json 2>/dev/null || true") | Out-String).Trim()
+    if (-not $txt) {
+        return @{ State = "absent"; Obj = [pscustomobject]@{ gemini_api_key = ""; mqtt_password = ""; ha_token = "" } }
+    }
+    try {
+        $o = $txt | ConvertFrom-Json
+        if ($o -isnot [pscustomobject]) { throw "secrets.json is not a JSON object" }
+        return @{ State = "valid"; Obj = $o }
+    } catch {
+        return @{ State = "corrupt"; Obj = $null }
+    }
+}
+
+function Write-StationSecrets {
+    param($Obj)
+    $json = ($Obj | ConvertTo-Json -Depth 5) -replace "`r", ""
+    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json + "`n"))
+    # AC-6: секреты только в secrets.json (root, 0600); запись через временный файл в том же каталоге + mv
+    $tmp = "/data/local/openstation/secrets.json.tmp.deploy"
+    Invoke-AdbSh "mkdir -p /data/local/openstation && umask 077 && echo $b64 | base64 -d > $tmp && chmod 600 $tmp && mv -f $tmp /data/local/openstation/secrets.json"
 }
 
 function Invoke-DeviceReboot {
@@ -740,6 +767,12 @@ if ($Interactive -and -not $GeminiApiKey) {
             }
         } catch {}
     }
+    if (-not $hasExistingKey) {
+        $secProbe = Read-StationSecrets
+        if ($secProbe.State -eq "valid" -and -not [string]::IsNullOrWhiteSpace([string]$secProbe.Obj.gemini_api_key)) {
+            $hasExistingKey = $true
+        }
+    }
     if ($hasExistingKey) {
         Write-Host "[*] На станции уже сохранён ключ Gemini API." -ForegroundColor Green
         $kIn = Read-Host "Нажмите Enter чтобы сохранить существующий ключ, или введите новый ключ Gemini API"
@@ -956,9 +989,11 @@ rm -rf /data/local/openstation/ym_app.prev
 
 $curCfgText = ((Invoke-AdbSh "cat /data/local/openstation/config.json 2>/dev/null || true") | Out-String).Trim()
 $needSeed = $false
+$writeKey = $false
 $cfgObj = $null
 if (-not $curCfgText) {
     $needSeed = $true
+    $writeKey = [bool]$GeminiApiKey
     $cfgObj = [pscustomobject]@{
         setupCompleted = $false
         audio = [pscustomobject]@{
@@ -968,39 +1003,66 @@ if (-not $curCfgText) {
         assistant = [pscustomobject]@{
             enabled = $true
             mode = "gemini"
-            geminiApiKey = $(if ($GeminiApiKey) { $GeminiApiKey } else { "" })
             geminiModel = "gemini-3.8-live"
             geminiProxyHost = "smart-auto"
         }
     }
-} elseif ($GeminiApiKey) {
+    if ($KeepWifiAdb) {
+        $cfgObj | Add-Member -NotePropertyName "network" -NotePropertyValue ([pscustomobject]@{ wifiAdbEnabled = $true })
+    }
+} elseif ($GeminiApiKey -or $KeepWifiAdb) {
     try {
         $cfgObj = $curCfgText | ConvertFrom-Json
-        if (-not ($cfgObj.PSObject.Properties.Name -contains "assistant") -or $null -eq $cfgObj.assistant) {
-            $cfgObj | Add-Member -NotePropertyName "assistant" -NotePropertyValue ([pscustomobject]@{
-                enabled = $true
-                mode = "gemini"
-                geminiApiKey = $GeminiApiKey
-                geminiModel = "gemini-3.8-live"
-                geminiProxyHost = "smart-auto"
-            })
-            if ($cfgObj.PSObject.Properties.Name -contains "input" -and $null -ne $cfgObj.input -and [string]$cfgObj.input.actionShort -eq "wyoming") {
-                $cfgObj.input.actionShort = "assistant"
+        if ($GeminiApiKey) {
+            if (-not ($cfgObj.PSObject.Properties.Name -contains "assistant") -or $null -eq $cfgObj.assistant) {
+                $cfgObj | Add-Member -NotePropertyName "assistant" -NotePropertyValue ([pscustomobject]@{
+                    enabled = $true
+                    mode = "gemini"
+                    geminiModel = "gemini-3.8-live"
+                    geminiProxyHost = "smart-auto"
+                })
+                if ($cfgObj.PSObject.Properties.Name -contains "input" -and $null -ne $cfgObj.input -and [string]$cfgObj.input.actionShort -eq "wyoming") {
+                    $cfgObj.input.actionShort = "assistant"
+                }
+                $needSeed = $true
+                $writeKey = $true
+            } else {
+                # Ключ хранится в secrets.json; прежний ключ в config.json (до миграции демоном) тоже считается существующим
+                $secCur = Read-StationSecrets
+                $hasKey = (($secCur.State -eq "valid") -and -not [string]::IsNullOrWhiteSpace([string]$secCur.Obj.gemini_api_key)) -or
+                    -not [string]::IsNullOrWhiteSpace([string]$cfgObj.assistant.geminiApiKey)
+                if (-not $hasKey -or $Interactive) { $writeKey = $true }
             }
-            $needSeed = $true
-        } elseif ([string]::IsNullOrWhiteSpace([string]$cfgObj.assistant.geminiApiKey) -or $Interactive) {
-            $cfgObj.assistant | Add-Member -Force -NotePropertyName "geminiApiKey" -NotePropertyValue $GeminiApiKey
-            $needSeed = $true
+        }
+        if ($KeepWifiAdb) {
+            if (-not ($cfgObj.PSObject.Properties.Name -contains "network") -or $null -eq $cfgObj.network) {
+                $cfgObj | Add-Member -NotePropertyName "network" -NotePropertyValue ([pscustomobject]@{ wifiAdbEnabled = $true })
+                $needSeed = $true
+            } elseif ($cfgObj.network.wifiAdbEnabled -ne $true) {
+                $cfgObj.network | Add-Member -Force -NotePropertyName "wifiAdbEnabled" -NotePropertyValue $true
+                $needSeed = $true
+            }
         }
     } catch {
+        $writeKey = $false
         Write-Host "ПРЕДУПРЕЖДЕНИЕ: существующий config.json не удалось распарсить, оставлен без изменений" -ForegroundColor DarkYellow
     }
 }
 if ($needSeed -and $null -ne $cfgObj) {
     $newCfgJson = ($cfgObj | ConvertTo-Json -Depth 10) -replace "`r", ""
     $b64Cfg = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($newCfgJson + "`n"))
-    Invoke-AdbSh "mkdir -p /data/local/openstation && echo $b64Cfg | base64 -d > /data/local/openstation/config.json && chmod 644 /data/local/openstation/config.json"
+    Invoke-AdbSh "mkdir -p /data/local/openstation && echo $b64Cfg | base64 -d > /data/local/openstation/config.json && chmod 600 /data/local/openstation/config.json"
     Write-Host "Конфигурация /data/local/openstation/config.json обновлена" -ForegroundColor Gray
+}
+if ($writeKey) {
+    $secState = Read-StationSecrets
+    if ($secState.State -eq "corrupt") {
+        Write-Host "ПРЕДУПРЕЖДЕНИЕ: secrets.json повреждён, ключ Gemini не записан (введите его в Мастере настройки)" -ForegroundColor DarkYellow
+    } else {
+        $secState.Obj | Add-Member -Force -NotePropertyName "gemini_api_key" -NotePropertyValue $GeminiApiKey
+        Write-StationSecrets $secState.Obj
+        Write-Host "Ключ Gemini записан в /data/local/openstation/secrets.json (0600)" -ForegroundColor Gray
+    }
 }
 
 Invoke-AdbSh @'
@@ -1198,6 +1260,17 @@ rm -f /data/local/tmp/openstation_logo.img
     }
 }
 
+# Единый канонический шаблон блока rc_local (тот же файл вшивает build_service_images.ps1 и демон, T-7)
+$rcTemplatePath = Join-Path $RootDir "scripts\templates\rc_local_block.sh"
+if (-not (Test-Path $rcTemplatePath)) { throw "Отсутствует канонический шаблон rc_local: $rcTemplatePath" }
+Push-DeviceFile $rcTemplatePath "/data/local/openstation/rc_block.sh" "644"
+# ADB по TCP: положительный маркер (демон ведёт его по network.wifiAdbEnabled); старый отрицательный маркер удаляется
+if ($KeepWifiAdb) {
+    Invoke-AdbSh "touch /data/local/openstation/adb_tcp_enabled; rm -f /data/local/openstation/wifi_adb_disabled"
+} else {
+    Invoke-AdbSh "rm -f /data/local/openstation/adb_tcp_enabled /data/local/openstation/wifi_adb_disabled"
+}
+
 Invoke-AdbSh @'
 set -e
 chmod 755 /data/local/openstation/openstationd
@@ -1212,178 +1285,8 @@ else
     tr -d '\r' < "$TARGET" > /data/local/openstation/rc_local_new.sh
 fi
 
-# Вставить неблокирующий автозапуск openstationd и стойкий USB+TCP ADB-сторож без awk
-cat <<'EOF' > /data/local/openstation/rc_block.sh
-# --- OPENSTATION DAEMON START ---
-(
-  i=0
-  while [ $i -lt 30 ]; do
-    [ -x /data/local/openstation/openstationd ] && break
-    i=$((i+1))
-    sleep 1
-  done
-  if [ -x /data/local/openstation/openstationd ] && [ -z "$(pidof openstationd 2>/dev/null)" ]; then
-    export LD_LIBRARY_PATH=/data/local/openstation/lib:/vendor/lib64:/system/lib64
-    /data/local/openstation/openstationd </dev/null >/data/local/openstation/boot.log 2>&1 &
-  fi
-) </dev/null >/dev/null 2>&1 &
-(
-  is_usb_adb_ok() {
-    [ "$(getprop persist.sys.usb.config | tr -d '\r\n')" = "adb" ] || return 1
-    [ "$(getprop sys.usb.config | tr -d '\r\n')" = "adb" ] || return 1
-    [ "$(getprop sys.usb.state | tr -d '\r\n')" = "adb" ] || return 1
-    [ "$(getprop init.svc.adbd | tr -d '\r\n')" = "running" ] || return 1
-    [ "$(cat /config/usb_gadget/g1/idProduct 2>/dev/null | tr -d '\r\n ')" = "0x4e40" ] || return 1
-    f1=$(readlink /config/usb_gadget/g1/configs/b.1/f1 2>/dev/null | tr -d '\r\n')
-    case "$f1" in
-      *ffs.adb) ;;
-      *) return 1 ;;
-    esac
-    f2=$(readlink /config/usb_gadget/g1/configs/b.1/f2 2>/dev/null | tr -d '\r\n')
-    [ -z "$f2" ] || return 1
-    udc=$(cat /config/usb_gadget/g1/UDC 2>/dev/null | tr -d '\r\n ')
-    [ -n "$udc" ] && [ "$udc" != "none" ] || return 1
-    return 0
-  }
-
-  is_tcp_adb_listening() {
-    for pfile in /proc/net/tcp6 /proc/net/tcp; do
-      [ -r "$pfile" ] || continue
-      while read -r _sl local_addr _rem_addr st _rest; do
-        case "$local_addr:$st" in
-          *:15B3:0A|*:15b3:0A) return 0 ;;
-        esac
-      done < "$pfile"
-    done
-    return 1
-  }
-
-  disable_wifi_power_save() {
-    [ -x /system/bin/iw ] || return 0
-    ps_out=$(/system/bin/iw dev wlan0 get power_save 2>/dev/null)
-    case "$ps_out" in
-      *": on"*) /system/bin/iw dev wlan0 set power_save off 2>/dev/null || true ;;
-    esac
-  }
-
-  ensure_adb_props_and_gadget() {
-    if [ -f /data/local/openstation/wifi_adb_disabled ]; then
-      [ -f /data/local/openstation/pause_usb_guard ] && return 0
-      if ! is_usb_adb_ok; then
-        sleep 2
-        [ -f /data/local/openstation/pause_usb_guard ] && return 0
-        if ! is_usb_adb_ok; then
-          setprop persist.sys.usb.config adb 2>/dev/null || true
-          setprop sys.usb.config none 2>/dev/null || true
-          w=0
-          while [ $w -lt 5 ]; do
-            adbd_st=$(getprop init.svc.adbd | tr -d '\r\n')
-            usb_st=$(getprop sys.usb.state | tr -d '\r\n')
-            [ "$adbd_st" = "stopped" ] && [ "$usb_st" = "none" ] && break
-            w=$((w+1))
-            sleep 1
-          done
-          setprop persist.sys.usb.config adb 2>/dev/null || true
-          setprop sys.usb.config adb 2>/dev/null || true
-          start adbd 2>/dev/null || true
-        fi
-      fi
-      return 0
-    fi
-
-    if [ "$(getprop persist.adb.tcp.port | tr -d '\r\n')" != "5555" ]; then
-      setprop persist.adb.tcp.port 5555 2>/dev/null || true
-    fi
-    if [ "$(getprop service.adb.tcp.port | tr -d '\r\n')" != "5555" ]; then
-      setprop service.adb.tcp.port 5555 2>/dev/null || true
-    fi
-    # /system/bin/usbd проверяет точное совпадение persist.sys.usb.config == "adb"
-    if [ "$(getprop persist.sys.usb.config | tr -d '\r\n')" != "adb" ]; then
-      setprop persist.sys.usb.config adb 2>/dev/null || true
-    fi
-    [ -f /data/local/openstation/pause_usb_guard ] && return 0
-    if ! is_usb_adb_ok || ! is_tcp_adb_listening; then
-      sleep 2
-      [ -f /data/local/openstation/pause_usb_guard ] && return 0
-      if ! is_usb_adb_ok || ! is_tcp_adb_listening; then
-        if is_usb_adb_ok && ! is_tcp_adb_listening; then
-          stop adbd 2>/dev/null || true
-          w=0
-          while [ $w -lt 15 ]; do
-            [ "$(getprop init.svc.adbd | tr -d '\r\n')" = "stopped" ] && break
-            w=$((w+1))
-            sleep 0.1
-          done
-          sleep 0.15
-          setprop persist.adb.tcp.port 5555 2>/dev/null || true
-          setprop service.adb.tcp.port 5555 2>/dev/null || true
-          setprop persist.sys.usb.config adb 2>/dev/null || true
-          start adbd 2>/dev/null || true
-          sleep 0.8
-        fi
-        if ! is_usb_adb_ok || ! is_tcp_adb_listening; then
-          setprop sys.usb.config none 2>/dev/null || true
-          w=0
-          while [ $w -lt 5 ]; do
-            adbd_st=$(getprop init.svc.adbd | tr -d '\r\n')
-            usb_st=$(getprop sys.usb.state | tr -d '\r\n')
-            [ "$adbd_st" = "stopped" ] && [ "$usb_st" = "none" ] && break
-            w=$((w+1))
-            sleep 1
-          done
-          setprop persist.adb.tcp.port 5555 2>/dev/null || true
-          setprop service.adb.tcp.port 5555 2>/dev/null || true
-          setprop persist.sys.usb.config adb 2>/dev/null || true
-          setprop sys.usb.config adb 2>/dev/null || true
-          start adbd 2>/dev/null || true
-        fi
-      fi
-    fi
-  }
-
-  apply_setting_if_needed() {
-    ns="$1"
-    key="$2"
-    want="$3"
-    cur=$(settings get "$ns" "$key" 2>/dev/null | tr -d '\r\n')
-    if [ "$cur" != "$want" ]; then
-      settings put "$ns" "$key" "$want" 2>/dev/null || true
-    fi
-  }
-
-  # Фаза A: быстрый контроль каждые 2с до завершения boot_completed (перехват usbd и UsbHandlerLegacy)
-  i=0
-  while [ $i -lt 60 ]; do
-    ensure_adb_props_and_gadget
-    bc=$(getprop sys.boot_completed | tr -d '\r\n')
-    if [ "$bc" = "1" ]; then
-      if [ ! -f /data/local/openstation/wifi_adb_disabled ]; then
-        apply_setting_if_needed global adb_enabled 1
-      fi
-      apply_setting_if_needed global development_settings_enabled 1
-      apply_setting_if_needed global device_provisioned 1
-      apply_setting_if_needed secure user_setup_complete 1
-      apply_setting_if_needed secure install_non_market_apps 1
-      apply_setting_if_needed global install_non_market_apps 1
-      apply_setting_if_needed global stay_on_while_plugged_in 7
-      apply_setting_if_needed global wifi_sleep_policy 2
-      disable_wifi_power_save
-      sleep 2
-      ensure_adb_props_and_gadget
-      break
-    fi
-    i=$((i+1))
-    sleep 2
-  done
-
-  # Фаза B: постоянный лёгкий сторож USB ConfigFS + TCP 5555 (не перезапускает openstationd)
-  while true; do
-    ensure_adb_props_and_gadget
-    sleep 10
-  done
-) </dev/null >/dev/null 2>&1 &
-# --- OPENSTATION DAEMON END ---
-EOF
+# Вставить неблокирующий автозапуск openstationd и USB ADB-сторож (шаблон уже лежит в rc_block.sh)
+tr -d '\r' < /data/local/openstation/rc_block.sh > /data/local/openstation/rc_block.lf && mv -f /data/local/openstation/rc_block.lf /data/local/openstation/rc_block.sh
 
 skip=0
 inserted=0
@@ -1436,12 +1339,6 @@ set -e
 rm -f /data/local/openstation/pause_usb_guard /data/local/openstation/tmp_guard.pid
 touch /data/local/openstation/pause_usb_guard
 
-if [ "$(getprop persist.adb.tcp.port | tr -d '\r\n')" != "5555" ]; then
-    setprop persist.adb.tcp.port 5555
-fi
-if [ "$(getprop service.adb.tcp.port | tr -d '\r\n')" != "5555" ]; then
-    setprop service.adb.tcp.port 5555
-fi
 if [ "$(getprop persist.sys.usb.config | tr -d '\r\n')" != "adb" ]; then
     setprop persist.sys.usb.config adb
 fi
@@ -1604,8 +1501,6 @@ if [ -f /data/system/users/0/settings_global.xml ]; then
     restorecon /data/system/users/0/settings_global.xml 2>/dev/null || true
 fi
 
-setprop persist.adb.tcp.port 5555
-setprop service.adb.tcp.port 5555
 setprop persist.sys.usb.config adb
 sync
 
@@ -1630,7 +1525,6 @@ tmp_usb_ok() {
 }
 j=0
 while [ $j -lt 90 ] && [ -f /data/local/openstation/tmp_guard.pid ]; do
-    [ "$(getprop persist.sys.usb.config | tr -d '\r\n')" = "adb" ] || setprop persist.adb.tcp.port 5555 2>/dev/null || true
     [ "$(getprop persist.sys.usb.config | tr -d '\r\n')" = "adb" ] || setprop persist.sys.usb.config adb 2>/dev/null || true
     if ! tmp_usb_ok; then
         sleep 2
@@ -1643,8 +1537,6 @@ while [ $j -lt 90 ] && [ -f /data/local/openstation/tmp_guard.pid ]; do
                 w=$((w+1))
                 sleep 1
             done
-            setprop persist.adb.tcp.port 5555 2>/dev/null || true
-            setprop service.adb.tcp.port 5555 2>/dev/null || true
             setprop persist.sys.usb.config adb 2>/dev/null || true
             setprop sys.usb.config adb 2>/dev/null || true
             start adbd 2>/dev/null || true
@@ -1722,6 +1614,22 @@ if ($adbEnabledCur -ne "1") {
     Wait-BootCompleted -TimeoutSec 90
 }
 
+# Проверка слушателя ADB по TCP — только при -KeepWifiAdb (иначе ADB по TCP на станции выключен)
+$tcpProbeSnippet = ""
+if ($KeepWifiAdb) {
+    $tcpProbeSnippet = @'
+tcp5555_ok=0
+for pfile in /proc/net/tcp6 /proc/net/tcp; do
+    [ -r "$pfile" ] || continue
+    while read -r _sl laddr _raddr st _rest; do
+        case "$laddr:$st" in
+            *:15B3:0A|*:15b3:0A) tcp5555_ok=1; break ;;
+        esac
+    done < "$pfile"
+    [ "$tcp5555_ok" -eq 1 ] && break
+done
+'@
+}
 $usbProbeScript = @'
 p_usb=$(getprop persist.sys.usb.config | tr -d '\r\n')
 s_usb=$(getprop sys.usb.config | tr -d '\r\n')
@@ -1735,33 +1643,19 @@ f1_ok=0
 case "$f1" in
     *ffs.adb) f1_ok=1 ;;
 esac
-tcp5555_ok=0
-if [ -f /data/local/openstation/wifi_adb_disabled ]; then
-    tcp5555_ok=1
-else
-    for pfile in /proc/net/tcp6 /proc/net/tcp; do
-        [ -r "$pfile" ] || continue
-        while read -r _sl laddr _raddr st _rest; do
-            case "$laddr:$st" in
-                *:15B3:0A|*:15b3:0A) tcp5555_ok=1; break ;;
-            esac
-        done < "$pfile"
-        [ "$tcp5555_ok" -eq 1 ] && break
-    done
-fi
+tcp5555_ok=1
+__TCP_PROBE__
 if [ "$p_usb" = "adb" ] && [ "$s_usb" = "adb" ] && [ "$st_usb" = "adb" ] && [ "$adbd_s" = "running" ] && [ "$idp" = "0x4e40" ] && [ "$f1_ok" -eq 1 ] && [ -z "$f2" ] && [ -n "$udc" ] && [ "$udc" != "none" ] && [ "$tcp5555_ok" -eq 1 ]; then
     echo "OK"
 else
     echo "MISMATCH persist=$p_usb sys=$s_usb state=$st_usb adbd=$adbd_s idProduct=$idp f1=$f1 f2=$f2 udc=$udc tcp5555=$tcp5555_ok"
 fi
-'@
+'@.Replace("__TCP_PROBE__", $tcpProbeSnippet)
 
 $usbState = (Invoke-AdbSh $usbProbeScript | Out-String).Trim()
 if ($usbState -ne "OK") {
-    Write-Host "Нормализация USB ConfigFS -> pure adb (0x4e40) и TCP :5555 ($usbState)..." -ForegroundColor Gray
+    Write-Host "Нормализация USB ConfigFS -> pure adb (0x4e40) ($usbState)..." -ForegroundColor Gray
     $normScript = @'
-setprop persist.adb.tcp.port 5555
-setprop service.adb.tcp.port 5555
 setprop persist.sys.usb.config adb
 cat <<'NORM' > /data/local/openstation/usb_norm.sh
 echo $$ > /acct/uid_0/cgroup.procs 2>/dev/null || echo $$ > /acct/cgroup.procs 2>/dev/null || true
@@ -1772,8 +1666,6 @@ while [ $w -lt 5 ]; do
   w=$((w+1))
   sleep 1
 done
-setprop persist.adb.tcp.port 5555
-setprop service.adb.tcp.port 5555
 setprop persist.sys.usb.config adb
 setprop sys.usb.config adb
 start adbd
@@ -1968,8 +1860,9 @@ if ($checkText -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
 Write-Host ""
 Write-Host "========================================================================" -ForegroundColor Green
 Write-Host "  OpenStation Max v1.6.47 УСПЕШНО ПРОШИТА!" -ForegroundColor Green
-Write-Host "  Веб-пульт и Мастер: http://${stationIp}:8080/#wizard" -ForegroundColor Cyan
-Write-Host "  mDNS в локальной сети: http://station-max.local:8080" -ForegroundColor Cyan
-Write-Host "  Wi-Fi ADB: adb connect ${stationIp}:5555" -ForegroundColor Cyan
+Write-Host "  Мастер настройки: на экране ТВ (веб-пульта в локальной сети больше нет)" -ForegroundColor Cyan
+if ($KeepWifiAdb) {
+    Write-Host "  Wi-Fi ADB: adb connect ${stationIp}:5555" -ForegroundColor Cyan
+}
 Write-Host "  АВТОНОМНАЯ РАБОТА: Все серверы работают на самой станции — ПК больше не нужен!" -ForegroundColor Yellow
 Write-Host "========================================================================" -ForegroundColor Green

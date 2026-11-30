@@ -1,0 +1,49 @@
+# AC-4 / T-7: every line matching 5555|adb.tcp.port|adb_tcp outside the gated block of
+# scripts/templates/rc_local_block.sh must be listed here (see test_adb_tcp_inventory.py).
+# Format: <repo-relative path><TAB><fragment of the line>; fragment "*" allows the whole file.
+# Every entry must still match something (stale entries fail the test).
+
+# --- daemon: ADB policy modules (T-6), TCP is controlled by network.wifiAdbEnabled
+daemon/src/net/adb_policy.hpp	*
+daemon/src/net/adb_manager.cpp	*
+daemon/src/net/adb_manager.hpp	*
+daemon/src/config.cpp	wifi_adb_port = 5555
+daemon/src/config.hpp	wifi_adb_port = 5555
+# sim-mode stub output of the adb tool (no real ADB)
+daemon/src/main.cpp	localhost:5555
+daemon/src/main.cpp	adbd active on tcp:5555
+
+# --- daemon web UI: Wi-Fi ADB toggle (visible only as a setting; default off)
+daemon/web_ui/app.js	netCfg.wifiAdbPort || 5555
+daemon/web_ui/index.html	Включить Wi-Fi ADB (порт 5555)
+daemon/web_ui/index.html	adb connect station-max.local:5555
+
+# --- docs
+README.md	по Wi-Fi `IP:5555`
+
+# --- client side: `adb connect` to a station that has ADB over TCP enabled
+scripts/deploy.ps1	$DeviceSerial = "${DeviceSerial}:5555"
+scripts/deploy.ps1	$targetIp = "${targetIp}:5555"
+scripts/post_fix_misc.ps1	"${DeviceSerial}:5555"
+scripts/post_fix_misc.ps1	adb connect <IP>:5555
+scripts/rollback.ps1	$DeviceSerial = "${DeviceSerial}:5555"
+scripts/rollback.ps1	$targetIp = "${targetIp}:5555"
+FLASH_OPENSTATION.bat	%ST_IP%:5555
+
+# --- deploy.ps1: checks that only run with -KeepWifiAdb / read-only diagnostics
+scripts/deploy.ps1	tcp5555_ok
+scripts/deploy.ps1	и создаётся маркер adb_tcp_enabled
+scripts/deploy.ps1	touch /data/local/openstation/adb_tcp_enabled
+scripts/deploy.ps1	rm -f /data/local/openstation/adb_tcp_enabled
+scripts/deploy.ps1	tcp5555=
+scripts/deploy.ps1	echo "persist.adb.tcp.port=
+scripts/deploy.ps1	echo "service.adb.tcp.port=
+scripts/deploy.ps1	Wi-Fi ADB: adb connect ${stationIp}:5555
+
+# --- build_service_images.ps1: lines of the base image are DROPPED (the image never enables TCP)
+scripts/build_service_images.ps1	service.adb.tcp.port=*)
+scripts/build_service_images.ps1	persist.adb.tcp.port=*|service.adb.tcp.port=*)
+scripts/build_service_images.ps1	только по маркеру adb_tcp_enabled
+
+# --- template: comments describing the gate (the gated lines themselves are checked separately)
+scripts/templates/rc_local_block.sh	# ADB по TCP включается только
