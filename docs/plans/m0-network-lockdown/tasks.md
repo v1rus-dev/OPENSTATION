@@ -1,0 +1,481 @@
+# Tasks: M0 — baseline и закрытие сетевой поверхности
+
+> Plan: ./plan.md · Spec AC referenced inline as AC-N
+>
+> Порядок демонных задач (всё, что трогает `main.cpp`/`config.cpp`/`CMakeLists.txt`) строго последовательный: T-3 → T-4 → T-4b → T-5 → T-6 → T-8 → T-9 → T-7 → T-7b → T-10 → T-12a. T-11 (лаунчер) идёт параллельно после T-3; T-12b — после T-11 и T-12a.
+
+## T-1 — Инвентаризация маршрутов
+- after: none
+- files:
+  - `tools/api_baseline/{__init__,extract_routes}.py`
+  - `tools/__init__.py`
+  - `tools/api_baseline/tests/{__init__,test_extract_routes}.py`
+  - `docs/api/legacy-routes.md`
+- acceptance:
+  - GIVEN `main.cpp` и `spotify_music.cpp` на `a78d326`
+  - WHEN запускается `extract_routes.py`
+  - THEN он выдаёт все точные и префиксные маршруты с методом и строкой
+  - AND множество `(method, path)` из вывода совпадает со строками `legacy-routes.md`
+  - AND у каждой строки заполнены `route_id`, `callers`, `baseline`, а scope-колонки помечены «M1-plan»
+- check:
+  - `python3 -m unittest discover -s tools/api_baseline/tests -t .` — фикстура с exact и prefix маршрутами плюс сверка с таблицей
+  - число маршрутов в отчёте записано в `progress.md`
+  - (prereq AC-1, AC-9)
+
+## T-2 — Baseline контракта и производительности (до любых правок `daemon/`)
+- after: T-1
+- files:
+  - `tools/api_baseline/{capture,replay,normalize_lib}.py`
+  - `tools/api_baseline/tests/test_normalize.py`
+  - `daemon/tests/contract/{baseline/*,normalize.json,perf-baseline.json}`
+  - `docs/api/legacy-routes.md` (колонка `baseline`)
+- acceptance:
+  - GIVEN чистый демон x86_64 из `a78d326` в AVD `os28` без файла `sim_mode`
+  - WHEN перед захватом демон работает ≥ 60 с и отвечает на `/api/status` (smoke; `capture.py` падает, если нет)
+  - AND `capture.py` выполняется дважды подряд
+  - THEN `replay.py` против второго захвата даёт 0 расхождений
+  - AND маршрут, нестабильный между двумя захватами и не нормализуемый, помечен в `legacy-routes.md` как `baseline: no (unstable: <причина>)`, а не нормализован молча
+  - AND `perf-baseline.json` содержит медиану и разброс 5 прогонов: p95 `/api/status`, RSS, CPU при 0 и 1 WS-клиенте
+  - AND коммит с baseline предшествует любому коммиту, меняющему `daemon/`
+- check:
+  - `python3 -m unittest discover -s tools/api_baseline/tests -t .` (`test_normalize.py`)
+  - `replay.py` exit 0
+  - `git log --format=%H -- daemon/tests/contract` раньше первого коммита с изменениями `daemon/src`
+  - (satisfies AC-1; известно из спайка: v1.6.47 в эмуляторе работает без модификаций, лишь misc-popup в лаунчере)
+
+## T-2b — Spike режима каталога 0711
+- after: T-2
+- files:
+  - `docs/plans/m0-network-lockdown/progress.md` (результаты)
+  - (код продукта не меняется; скрипт спайка — во временной папке)
+- acceptance:
+  - GIVEN AVD `os28` AND `/data/local/openstation` с режимом 0711 и файлами `secrets.json`/`config.json`/`audit.log`/`clients` с режимом 0600
+  - WHEN через root-shell выполняется `pm install -r -g -d` для APK из `pending_apks/` и из `ota_tmp/` (как делает демон)
+  - THEN установка успешна
+  - AND подтверждено, что `deploy.ps1`/`rollback.ps1` работают от root, а не читают каталог под shell-uid (оба скрипта требуют `uid=0` до любых чтений: `deploy.ps1:700-711`, `:724`, `rollback.ps1:192-193`; чтения `config.json` `deploy.ps1:733`, `:957` идут после этой проверки через `Invoke-AdbSh`) — подтверждение эмпирическое: прогон `Invoke-AdbSh`-эквивалента на AVD
+  - AND в `progress.md` записаны текущие владелец и режим каталога `/data/local/openstation` в эмуляторе (`stat -c '%u %a'`) — вход для теста M-2 в T-9
+  - AND результаты записаны в `progress.md`
+- check:
+  - вывод `pm install` и `stat -c %a` в `progress.md`
+  - при провале на 0711 — стоп и эскалация (scope-изменение)
+  - (prereq AC-6; проверка на устройстве — HW-4)
+
+## T-3 — Эталоны setup-JSON (ДО правок ассистента), sim-флаг и флаги сборки
+- after: T-2b
+- files:
+  - `daemon/CMakeLists.txt`
+  - `daemon/src/build_flags.hpp`
+  - `daemon/src/hw/hardvol_policy.cpp`
+  - `daemon/src/main.cpp` (CLI: `--list-build-flags`, `--dump-setup-json`)
+  - `daemon/src/assistant/assistant_manager.{hpp,cpp}` (только публичный проб-метод, см. шаг 0; логика `build_setup_json` не меняется)
+  - `daemon/tests/vectors/setup_json/*.json` (эталоны) и `daemon/tests/vectors/setup_json/plugin_tools.fixture.json`
+  - `daemon/tests/build_flags_test.cpp`
+- acceptance:
+  - **Шаг 0 — первым коммитом задачи, до любых правок ассистента и до T-4.** `build_setup_json` — приватный метод `AssistantManager` (`assistant_manager.hpp:114`, раздел `private:` с `:94`), хостовой гарнесс невозможен (много зависимостей). Поэтому:
+    - добавляется публичный проб-метод `AssistantManager::debug_setup_json(const AssistantConfig&, const json::Value& plugin_tools) const`, вызывающий `build_setup_json` без изменений его тела (`AssistantManager` конструируется по умолчанию, `assistant_manager.hpp:58`);
+    - добавляется CLI-проба `--dump-setup-json <config.json> [--plugin-tools <file.json>]`: читает конфиг через `from_json`, печатает `{"tools":[<имена, отсортированы>],"setup":<setup-JSON>}`. Проба коммитится и остаётся (безвредна: конфиг с пустым ключом, секретов не выводит; в setup-JSON ключ не попадает);
+    - эталоны снимаются в эмуляторе (`adb push` конфигов, запуск пробы) для 4 конфигураций: `agentMode` on/off × плагины пусто/есть (`plugin_tools.fixture.json`); результат — `daemon/tests/vectors/setup_json/{agent_on_plugins_none,agent_on_plugins_some,agent_off_plugins_none,agent_off_plugins_some}.json`;
+    - setup-JSON содержит текущие дату и время (`assistant_manager.cpp`, `snprintf(dt_buf, …)` ≈ `:1049`): в эталонах строка `YYYY-MM-DD HH:MM (<день недели>)` заменяется маркером `<DT>`, тест `tool_declarations_test` (T-4) применяет ту же нормализацию;
+    - коммит с эталонами и пробой предшествует любому коммиту, меняющему `assistant_manager.cpp` по существу или `tool_declarations.*`.
+  - THE SYSTEM SHALL подавлять misc-popup по `sim_mode` только при `-DOPENSTATION_SIM=ON`; реализация — НОВЫЙ код под `#if OPENSTATION_SIM` (в `build_misc_repair_json`), патч спайка (`os-sim-spike.patch`, 21 строка, не закоммичен и не в ветке) служит только справкой
+  - THE SYSTEM SHALL в sim-сборке завершаться с кодом 2 при `ro.kernel.qemu != 1`
+  - THE SYSTEM SHALL содержать в бинаре строку `OPENSTATION_BUILD_FLAGS=SIM:<0|1>;SHELL:<0|1>;ANON:<0|1>;SAS:<n>` из чистого `build_flags.hpp`
+  - THE SYSTEM SHALL печатать `SIM=`, `DEV_AGENT_SHELL=`, `ALLOW_ANON_LOOPBACK=`, `SAS_DIGITS=` по `--list-build-flags`
+  - GIVEN release-сборка WHEN `replay.py` THEN 0 расхождений
+- check:
+  - четыре файла эталонов существуют, содержат непустой список инструментов; повторный запуск пробы в эмуляторе даёт идентичный результат после нормализации `<DT>`
+  - `build_flags_test` (host, header-only): маркер для дефолтных опций
+  - `replay.py` после T-3 — 0 расхождений
+  - `--list-build-flags` в эмуляторе (e2e T-13)
+  - (prereq спецификации, AC-1 п. 3–4; эталоны — вход для AC-2)
+
+## T-4 — Удаление root-shell у LLM
+- after: T-3
+- files:
+  - `daemon/src/assistant/{tool_declarations.hpp,tool_declarations.cpp,assistant_manager.cpp}`
+  - `daemon/src/main.cpp` (`#ifdef` исполнителя; проба `--list-tools`)
+  - `daemon/src/config.hpp` (промпт)
+  - `launcher/.../AssistantPersonalities.kt`
+  - `daemon/tests/tool_declarations_test.cpp`
+  - `daemon/CMakeLists.txt` (линковка теста)
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN эталоны из `daemon/tests/vectors/setup_json/*.json` (T-3, сняты до правки) для agent on/off × плагины пусто/есть
+  - WHEN `build_setup_json` вызывает `build_tool_declarations` (дословно перенесённую вместе с `make_prop`/`make_func_decl`)
+  - THEN `git diff --color-moved=plain` не показывает изменённых строк, кроме места вызова и `#ifdef`
+  - AND множество имён инструментов совпадает с эталоном, кроме удалённых `shell_exec`/`adb_exec`; текст setup-JSON (с нормализацией `<DT>`) — тоже, кроме текста агента в сборке без `OPENSTATION_DEV_AGENT_SHELL`
+  - AND `--list-tools` не содержит `shell_exec`/`adb_exec`
+  - AND grep «полный ADB и root-доступ» вне `#ifdef` даёт 0 совпадений; в исполнителе `main.cpp` нет веток `shell_exec`/`adb_exec` вне `#ifdef`
+  - AND в плане перечислены все оставшиеся инструменты с возможностью (инвентаризация; плагины и запуск приложений отмечены как остающиеся пути, вне scope)
+  - AND в `m0-deltas.json` добавлена запись для `assistant.systemPrompt` (дефолтный промпт в `/api/config` меняется: убраны `shell_exec` и «полный root-доступ») со ссылкой на AC-2
+  - (SSRF-ограничение `fetch_url`/`http_request` — отдельная задача T-4b)
+- check:
+  - `tool_declarations_test` (host) — только имена и массив `functionDeclarations` из `build_tool_declarations` против эталонов; полный setup-JSON на хосте недоступен (`build_setup_json` приватный, его зависимости не линкуются).
+  - Полный setup-JSON и текст промпта проверяются в эмуляторе: `--dump-setup-json` для 4 конфигураций, diff с эталонами T-3 после нормализации `<DT>`; ожидаемые отличия только в удалённых инструментах и тексте агента.
+  - Эта проверка входит в `m0_e2e.sh` (T-13). Unit-теста исполнителя нет.
+  - grep/`strings` по сборке; `--list-tools` в эмуляторе (вызов инструмента через Gemini-мок недоступен — e2e проверяет только `--list-tools`)
+  - `replay.py --deltas m0-deltas.json` — 0 расхождений (расхождение только по `assistant.systemPrompt`, покрыто записью)
+  - (satisfies AC-2, кроме SSRF)
+
+## T-4b — SSRF-guard для `fetch_url` и `http_request`
+- after: T-4
+- files:
+  - `daemon/src/net/ssrf_guard.{hpp,cpp}` (чистая функция проверки адреса и имени + порты: резолвер и перечень адресов интерфейсов станции)
+  - `daemon/src/net/http_client.{hpp,cpp}` (opt-in поле `HttpClientRequest::forbid_local_destinations` (`http_client.hpp:11-22`, по умолчанию `false`: плагины, погода, поиск не затрагиваются); проверка резолвленных IP внутри `connect_tcp` (`http_client.cpp:212`, `getaddrinfo` на `:224`, `::connect` на `:258`) непосредственно перед `connect`; проверка цели каждого редиректа в `http_perform` (`:795`, цикл хопов с `:810`))
+  - `daemon/src/net/web_tools.cpp` (`tool_fetch_url` `:749` → `http_perform` на `:766`; `tool_http_request` `:794` → `:827`: выставляют флаг и маппят отказ в `destination_forbidden`)
+  - `daemon/src/main.cpp` (вызовы `tool_fetch_url` `:2179` и `tool_http_request` `:2188` в ветках `:2174` и `:2182`; логика отказа и формат ответа)
+  - `daemon/tests/ssrf_guard_test.cpp`
+  - `daemon/CMakeLists.txt` (цель `ssrf_guard_test` = `tests/ssrf_guard_test.cpp` + `src/net/ssrf_guard.cpp` + `src/net/http_client.cpp`; `target_link_libraries(ssrf_guard_test PRIVATE mbedtls mbedx509 mbedcrypto Threads::Threads)` — как у `plugin_manager_test`, `CMakeLists.txt:203-209`)
+  - `daemon/tests/contract/m0-deltas.json` (записей не требуется: ответы API не меняются)
+- acceptance:
+  - THE SYSTEM SHALL запрещать адреса назначения: `127.0.0.0/8`, `::1`, `0.0.0.0/8`, `::`, link-local `169.254.0.0/16`, `fe80::/10`, `localhost`/`*.localhost` (включая завершающую точку), IPv4-mapped IPv6 (`::ffff:a.b.c.d` проверяется как вложенный IPv4) и любой адрес интерфейсов самой станции
+  - AND проверка выполняется по разрешённому IP после DNS и непосредственно перед `connect`; цель каждого редиректа проверяется до следования; редирект на запрещённый адрес не следуется
+  - AND при нарушении инструмент возвращает `{"ok":false,"error":"destination_forbidden"}`
+  - AND LAN-адреса других устройств (например, вебхук Home Assistant) остаются разрешены
+  - AND таблица теста `ssrf_guard_test` содержит минимум:
+    - `127.0.0.1`, `127.1.2.3`, `0.0.0.0`, `169.254.169.254`;
+    - `::ffff:127.0.0.1`, `::ffff:7f00:1`;
+    - десятичная, восьмеричная и шестнадцатеричная формы IPv4: `2130706433`, `0177.0.0.1`, `0x7f.1`, `0x7f.0.0.1`;
+    - `localhost`, `localhost.`, `foo.localhost`, `LOCALHOST`;
+    - IPv6 `::1`, `[::1]`, `fe80::1%eth0`, `fe80::1`;
+    - адрес интерфейса станции через порт (подмена);
+    - разрешённые: публичный адрес, `192.168.1.50` (LAN);
+    - DNS-rebinding через фейковый резолвер (имя сначала разрешается в публичный адрес, при `connect` — в `127.0.0.1`): отказ;
+    - редирект `302 → http://127.0.0.1:8080/…` от локального тестового сервера: отказ без запроса на целевой адрес.
+- check:
+  - `ssrf_guard_test`
+  - grep: вызовы `tool_fetch_url`/`tool_http_request` выставляют флаг; прочие вызовы `http_perform` (`web_tools.cpp:121,164,219,353,371,393,518,618,646`, `plugin_manager`) его не выставляют (поведение не меняется)
+  - `replay.py --deltas m0-deltas.json` — 0 расхождений
+  - (satisfies AC-2, SSRF-дополнение; запись Change log спецификации от 2026-11-30)
+
+## T-5 — Конфиг: `security`/`ui`, признак обновления, `agentMode`
+- after: T-4b
+- files:
+  - `daemon/src/config.{hpp,cpp}`
+  - `daemon/src/security/{secrets_store,audit_log}.{hpp,cpp}` (минимальные версии: загрузка/сохранение/append; полная логика — T-9)
+  - `daemon/src/main.cpp` (удаление `:330-337`, порядок миграций, вычисление `existing_install` до записи `.last_booted_fw_ver` на `:339-343`)
+  - `daemon/tests/{config_defaults_test,upgrade_detection_test}.cpp`
+  - `daemon/tests/vectors/` (если нужны фикстуры)
+  - `daemon/CMakeLists.txt` (линковка: `config_defaults_test`, `upgrade_detection_test` = `config.cpp` + `security/secrets_store.cpp` + `security/audit_log.cpp`; обновить `assistant_personality_config_test`)
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN свежая установка (нет `config.json`, нет `secrets.json`, нет `/data/local/openstation/.last_booted_fw_ver`) THEN `agentMode=false`, миграции не применены, все id записаны в `security.migrations`
+  - GIVEN старый конфиг с `agentMode=true` без `ui.lastRunVersion` THEN после старта `agentMode=false` и `agent_mode_reset_v1` записан
+  - GIVEN повторный старт после ручного `agentMode=true` THEN значение сохраняется
+  - AND `existing_install = loaded_cfg || exists(secrets.json) || exists(.last_booted_fw_ver)`; вычисляется ДО записи `.last_booted_fw_ver` (`main.cpp:339-343`)
+  - GIVEN повреждённый `config.json` (`load()` вернул `false`) AND есть `.last_booted_fw_ver` (живая станция) THEN это обновление, а не свежая установка: миграции применяются (тест `upgrade_detection_test`)
+  - AND `version_lt` корректно сравнивает `1.6.47`/`1.6.5`/`1.10.0`
+  - AND `config.cpp` не зависит от `station_helpers.cpp` (линковка `assistant_personality_config_test` проходит)
+  - AND в `m0-deltas.json` добавлены записи: поля `security`/`ui` и `agentMode` с ссылкой на AC-3/AC-8
+- check:
+  - `config_defaults_test`, `upgrade_detection_test`, `assistant_personality_config_test`
+  - `replay.py --deltas m0-deltas.json` — 0 расхождений
+  - grep: нет `kStockAgentMigratedPath`
+  - (satisfies AC-3, часть AC-8)
+- note: `secrets_store.cpp`/`audit_log.cpp` нужны в линковке `config.cpp` уже здесь, поэтому минимальные файлы создаются в T-5; полная логика миграции и привязки — в T-9
+
+## T-6 — Политика ADB в демоне
+- after: T-5
+- files:
+  - `daemon/src/net/{adb_policy.hpp,adb_manager.cpp}`
+  - `daemon/src/config.hpp`
+  - `daemon/src/main.cpp` (`wifi_adb`, маркер, mDNS-порт)
+  - `daemon/tests/adb_policy_test.cpp`
+  - `daemon/CMakeLists.txt`
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN `wifiAdbEnabled=false` AND свойства `service.adb.tcp.port=5555` и `persist.adb.tcp.port=5555` WHEN демон стартует THEN оба свойства очищены и adbd перезапущен без TCP
+  - AND положительный маркер `/data/local/openstation/adb_tcp_enabled` существует тогда и только тогда, когда `wifi_adb_enabled` (чистая функция)
+  - AND legacy-файл `wifi_adb_disabled` удаляется при старте, `sync_disabled_marker` (`adb_manager.cpp:355,668,703,720`) заменена синхронизацией нового маркера, `kDisabledMarkerPath` (`:27`) удалена
+  - AND пути включения в демоне (`adb_manager.cpp:426-441`, `:508-510`, `:540-543`) достижимы только при `wifi_adb_enabled`
+  - AND значение по умолчанию — `false`
+  - AND в `m0-deltas.json` добавлена запись для `network.wifiAdbEnabled` (дефолт `false`) со ссылкой на AC-4
+- check:
+  - `adb_policy_test` (все комбинации входов; маркер — чистая функция `wifi_adb_enabled`; пути включения заблокированы при `false`)
+  - эмулятор: выставить свойства, перезапустить демон, `getprop service.adb.tcp.port` пуст и остаётся пустым после 60 с
+  - `replay.py --deltas m0-deltas.json` — 0 расхождений
+  - (satisfies AC-4, часть демона)
+
+## T-8 — Loopback-bind, host/origin-проверка, mDNS, Wyoming, клиенты 8080
+- after: T-6
+- files:
+  - `daemon/src/web/http_ws_server.{hpp,cpp}`
+  - `daemon/src/main.cpp`
+  - `daemon/src/net/{mdns_responder.cpp,mdns_services.hpp}`
+  - `daemon/src/config.{hpp,cpp}` (Wyoming, миграция)
+  - `daemon/tests/{http_bind_test,mdns_services_test}.cpp` (проверки host/origin — в `http_bind_test` либо в новом `legacy_host_check_test.cpp`)
+  - `tools/api_baseline/{capture,replay}.py` (явный заголовок `Host: 127.0.0.1:8080`, см. ниже)
+  - `daemon/CMakeLists.txt`: генерация `web_assets.hpp` выносится из `if(ANDROID)` (`:25-37`) в общую часть с условием `if(ANDROID OR OPENSTATION_BUILD_TESTS)` (эквивалент `(NOT ANDROID AND OPENSTATION_BUILD_TESTS) OR ANDROID`; опция объявлена на `:13`, выше блока); `add_executable(openstationd …)` остаётся под `if(ANDROID)`; добавляется `add_custom_target(web_assets_gen DEPENDS "${WEB_ASSETS_HDR}")`; `http_bind_test` = `web/http_ws_server.cpp` + `add_dependencies(http_bind_test web_assets_gen)` + `target_include_directories(... "${CMAKE_CURRENT_BINARY_DIR}/generated")`; `mdns_services_test` — header-only
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN демон стартовал THEN HTTP и WS слушают `127.0.0.1:8080`, не `0.0.0.0`
+  - AND `http_bind_test` проверяет адрес через `getsockname` серверного сокета (`127.0.0.1`), а не пробой внешнего адреса
+  - AND `http_bind_test` собирается и работает на хосте: Python3 нужен генератору `daemon/tools/embed_web.py` (stdlib: `hashlib`, `os`, `sys`) и уже есть в CI (`ci.yml:33-35` запускают `python3`; host-сборка `ci.yml:22-29`)
+  - AND зависимости `http_ws_server.cpp` проверены: включает только libc/POSIX (`arpa/inet.h`, `netinet/*`, `poll.h`, `sys/*`, `unistd.h`, …), `utils/logger.hpp` (только std + `unistd.h`) и `web_assets.hpp`; ссылок на `ANDROID`/`__ANDROID__`/`android/*` в файле нет — других Android-зависимостей нет (подтверждается фактической хостовой сборкой теста)
+  - AND **host/origin-проверка loopback-слушателя** (часть AC-13 `host_check`, перенесена в M0) выполняется в `http_ws_server.cpp` после разбора заголовков и до WS-апгрейда и маршрутов (`req.host`/`req.origin` уже парсятся, `:481-484`):
+    - `Host` (регистр не важен) должен быть `127.0.0.1:<port>` или `localhost:<port>`, где `<port>` — порт слушателя; иначе `403 {"error":"host_forbidden"}`;
+    - отсутствующий `Host` допустим только для HTTP/1.0 (версия берётся из request-line, `:441-443`); спотер шлёт `POST /api/assistant/trigger HTTP/1.0` с `Host: 127.0.0.1` БЕЗ порта (проверено: `daemon/spotter/run_spotter.sh:41`, `run_spotter_yandex.sh:43`), поэтому для HTTP/1.0 допустимы также голые `127.0.0.1` и `localhost` без порта (браузер шлёт такой `Host` только на порт 80, не на порт станции — для DNS-rebinding это не лазейка); ASSUMPTION записан в `plan.md`; отсутствующий `Host` в HTTP/1.1 → `400 {"error":"bad_request"}` (как в AC-13);
+    - `Origin`, если есть, должен быть `http://127.0.0.1:<port>` или `http://localhost:<port>`, иначе `403 {"error":"origin_forbidden"}` (в т. ч. для WS-апгрейда);
+    - запрос с заголовком `Sec-Fetch-Site: cross-site` (браузерная навигация или `<img>` со стороннего сайта без `Origin`) → `403 {"error":"origin_forbidden"}`; лаунчер, спотер и `capture.py` этот заголовок не шлют, а WebView на `127.0.0.1` шлёт `same-origin`;
+    - `Content-Type` в M0 НЕ требуется (лаунчер может его не слать);
+    - существующая проверка `main.cpp:4235-4236` (плагины) не меняется;
+    - тесты: допустимые и недопустимые `Host`/`Origin`, HTTP/1.0 без `Host`, HTTP/1.1 без `Host`, DNS-rebinding-имя (`evil.example:8080`), WS с чужим `Origin`
+  - AND `capture.py`/`replay.py` ходят через `adb forward tcp:18080 tcp:8080` (порт в `Host` по умолчанию 18080 → 403), поэтому оба явно шлют `Host: 127.0.0.1:8080`; baseline-ответы от значения `Host` не зависят
+  - AND ни один baseline-запрос не затронут проверкой (после правки `replay.py` — 0 расхождений); запись в `m0-deltas.json` по `host_check` не нужна. Если расхождение всё же найдено — запись добавляется со ссылкой на AC-13
+  - AND mDNS не анонсирует `_http._tcp`; `_wyoming._tcp` — только при `wyoming.enabled`; `_adb._tcp` — только при `wifi_adb_enabled` (`update_adb_port` получает 0 при выключенном)
+  - AND на свежей установке `wyoming.enabled=false`
+  - AND при обновлении миграция `wyoming_disable_v1` выключает Wyoming один раз
+  - AND `wyoming_handshake_test` не зависит от дефолта (`cfg.enabled=true` выставлен явно, `:39`)
+  - AND инвентаризация внутренних клиентов 8080 (спотер `127.0.0.1`, web_ui — относительные URL, `media_receivers`, лаунчер; скрипты репозитория `adb forward … 8080` не используют) подтверждает, что ни один не использует LAN-IP и не шлёт чужой `Host`; результат в `progress.md`
+  - AND в `m0-deltas.json` добавлена запись `wyoming.enabled` с ссылкой на AC-5
+- check:
+  - `http_bind_test` (bind + host/origin) или `legacy_host_check_test`, `mdns_services_test` (список анонсируемых сервисов как функция конфига), `config_defaults_test`, `wyoming_handshake_test`
+  - host-сборка: `cmake -S daemon -B daemon/build-host && ctest` (генерация `web_assets.hpp` на хосте); NDK-сборка не сломана (`openstationd` собирается как раньше)
+  - эмулятор: `adb shell ss -ltn | grep 8080` показывает только `127.0.0.1`; `curl -H 'Host: evil.example' …` → 403; mDNS-проверка в e2e
+  - (satisfies AC-5, часть AC-13)
+
+## T-9 — Секреты: хранилище, миграция, привязка, права, аудит, канарейки
+- after: T-8
+- files:
+  - `daemon/src/security/{secrets_store,audit_log}.{hpp,cpp}` (полные версии поверх минимальных из T-5)
+  - `daemon/src/config.{hpp,cpp}`
+  - `scripts/rollback.ps1` (слияние `secrets.json` в `config.json` от root)
+  - `daemon/tests/{secrets_store_test,audit_log_test,canary_logs_test}.cpp`
+  - `daemon/tests/vectors/canaries.json`
+  - `daemon/src/main.cpp` (`POST /api/config` `:4016-4040`, проба Gemini `:4590-4612`)
+  - `daemon/tests/secret_binding_test.cpp`
+  - `daemon/CMakeLists.txt` (`secrets_store_test` = `secrets_store.cpp`; `audit_log_test` = `audit_log.cpp`; `canary_logs_test`, `secret_binding_test` = `config.cpp` + `secrets_store.cpp` + `audit_log.cpp`)
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN таблица состояний `secrets.json {absent, valid, corrupt}` × `config.json {с секретами, без}` THEN:
+    - valid + с секретами → `secrets.json` главный, legacy-значения игнорируются и удаляются из `config.json`;
+    - absent + с секретами → импорт, затем сохранение;
+    - corrupt + с секретами → файл переименован в `secrets.json.corrupt` (0600, не более одного), импорт из конфига, сохранение, аудит `secrets_corrupt`;
+    - corrupt + без секретов → переименование, старт без секретов, аудит, статус показывает «ключи не заданы»;
+    - absent + без → ничего
+  - AND семантика API конфига:
+    - `to_json()` — без секретов: используется для `save` и `status`, маскирование в `build_status_json` остаётся как есть;
+    - `load()` подмешивает секреты из `secrets.json` в память (поля `DaemonConfig` остаются, потребители не меняются);
+    - `to_json_with_secrets()` вызывается только из пути миграции (экспорт) и, при необходимости, из отката (основной путь отката — слияние в `rollback.ps1`);
+    - добавлены явные флаги очистки `mqtt.clearPassword` и `assistant.clearGeminiApiKey` по образцу `homeAssistant.clearToken` (`config.cpp:746`), потому что пустое значение означает «не передано» (`config.cpp:662`, `:704`); тест на каждый флаг
+  - AND `config.json` и `secrets.json` пишутся одним примитивом `save_atomic`: каталог открывается `O_DIRECTORY|O_NOFOLLOW` + `fstat`, случайное имя временного файла с повтором при `EEXIST`, `O_CREAT|O_EXCL|O_NOFOLLOW`, 0600, `fsync`, `renameat`, `fsync` каталога
+  - AND владение каталогом (M-2): если `/data/local/openstation` не симлинк, но принадлежит не-root uid или имеет неверный режим, root-демон делает `fchown(0,0)` + `fchmod(0711)` на открытом дескрипторе каталога и продолжает; отказ — только если каталог симлинк или исправление не удалось; существующие `config.json` и файлы секретов получают `fchmod 0600` и владельца root
+  - AND тесты владения: каталог с владельцем uid 2000 → миграция проходит, владелец после — 0; каталог-симлинк → отказ (код ошибки, без записи); исправление не удалось (инжектированный сбой `fchown`) → отказ. Входные данные о реальном владельце в эмуляторе — из T-2b
+  - AND `audit.log` открывается `O_APPEND|O_CREAT|O_NOFOLLOW`, 0600
+  - AND каталог создаётся `mkdir` с режимом 0711 до любой записи секрета; `secrets.json`/`config.json`/`audit.log`/`clients` — 0600; `*.tmp*` удалены
+  - AND ответы `/api/status` и `/api/config` не содержат канареек
+  - AND сбой, инжектированный после каждого шага (secrets записан / config записан / fsync каталога), даёт на следующей загрузке согласованное состояние без потери секретов
+  - AND `rollback.ps1` сливает секреты обратно в `config.json` до восстановления стока (скрипт требует `uid=0`, `rollback.ps1:192-193`)
+  - AND `config.cpp` и `secrets_store.cpp` не зависят от `station_helpers.cpp`; `write_text_file_atomic(mode)` не меняется
+  - AND после смены прав в эмуляторе работают `apps/install_path` и OTA-установка тестового APK
+  - AND в `m0-deltas.json` добавлены записи: маскирование секретов и форма конфига (флаги `…Set`), ссылка на AC-6
+  - **Привязка секретов к назначению.** GIVEN `before` — копия `cfg`, снятая под `cfg_mu` ДО `from_json`, AND привязка применяется под той же блокировкой до `apply_hw_config`; порядок блокировок `config_apply_mu` (`main.cpp:4021`) → `cfg_mu` сохраняется
+  - WHEN `POST /api/config` меняет `mqtt.host`/`mqtt.port` без пароля THEN пароль стёрт; с паролем — сохранён новый
+  - аналогично для `homeAssistant.url`/`token` и `geminiProxyHost`/ключа
+  - AND сравниваются нормализованные значения (trim, нижний регистр хоста, без завершающей точки, порт по умолчанию)
+  - AND поле секрета: absent или пустое = не передано; различимы absent / empty / то же значение / явный `clear*`
+  - AND встроенный список прокси — одна константа `{"", "smart-auto", "ai-pool.comss.one"}`, общая для `config.cpp` и пробы; значения взяты из `proxy_selector.cpp`: `""` — прямое подключение (`if (host.empty()) return {}`, `:70`), `smart-auto` (`:82`, `:125`), `ai-pool.comss.one` (запасной хост `:125`)
+  - AND инвентаризация мест записи `mqtt.host/port`, `homeAssistant.url`, `assistant.geminiProxyHost` (grep по присваиваниям и вызовам `from_json`): единственный пользовательский путь записи — `POST /api/config` (`from_json` на `main.cpp:4027`, привязка до `apply_hw_config`, `:4036`); `main.cpp:5435` (`POST /api/alarms`, `from_json` только с патчем `alarms`) исключён — не записывает эти поля; `main.cpp:314-315` (миграция `ai-pool.comss.one` → `smart-auto`) не пользовательская смена и исключается явно; `config.cpp:664,701-702,745` — разбор внутри `from_json`. Привязка срабатывает на двух местах: `POST /api/config` и проба `/api/assistant/test` (`main.cpp:4590-4609`); по одному тесту на место
+  - GIVEN проба Gemini с чужим прокси без ключа в теле THEN `400 proxy_requires_key`
+  - AND существующая установка с пользовательским не встроенным `geminiProxyHost` сохраняет ключ и прокси (принятый риск, записан в README)
+  - AND `canary_logs_test`: канарейки не встречаются ни в логах, ни в ответах `/api/status`/`/api/config`
+- check:
+  - `secrets_store_test`, `audit_log_test`, `canary_logs_test` (включая инъекцию сбоя, таблицу состояний и владение каталогом)
+  - эмулятор: `stat -c '%u %a'`, сценарий миграции (в т. ч. каталог с владельцем 2000), установка APK
+  - `rollback.ps1` — Parser-проверка локально; шаблон/allowlist — тестами T-7
+  - `secret_binding_test` (по одному тесту на место записи + флаги `clear*`), `canary_logs_test`
+  - эмулятор: сценарий смены назначения
+  - `replay.py --deltas m0-deltas.json` — 0 расхождений
+  - (satisfies AC-6)
+
+## T-7 — Единый шаблон `rc_local`, образы без ADB TCP, права `config.json`, инвентаризация 5555
+- after: T-9
+- files:
+  - `scripts/templates/rc_local_block.sh` (НОВЫЙ единый канонический шаблон)
+  - `scripts/deploy.ps1`
+  - `scripts/build_service_images.ps1`
+  - `FLASH_OPENSTATION.bat`
+  - `daemon/tools/embed_text.py` (генератор: шаблон → `rc_local_block.inc` с комментарием `// sha256: <hex>`)
+  - `daemon/CMakeLists.txt` (custom command `rc_local_block.inc` в `${CMAKE_CURRENT_BINARY_DIR}/generated/`, в той же общей части и с тем же условием `if(ANDROID OR OPENSTATION_BUILD_TESTS)`, что и `web_assets.hpp`, T-8)
+  - `scripts/tests/{__init__,test_rc_local_templates,test_adb_tcp_inventory}.py`
+  - `scripts/tests/adb_tcp_allowlist.txt`
+- acceptance:
+  - **Шаг 1 — diff двух блоков (результат в `progress.md`).** Сейчас блоков два и они различаются: `deploy.ps1` — удалённый скрипт `Invoke-AdbSh @'…'@` (`:1202-1428`; блок между маркерами `# --- OPENSTATION DAEMON START/END ---` — `:1217-1385`, вставка в `rc_local` `:1394-1411`, `sh -n` на `:1420`) и `build_service_images.ps1` — `$rcBlock` (`:346-765`, запись в `rc_block.sh` на `:766`; вариант ROM: копирование seed из `/system/openstation`, `[ -f /data/local/openstation/wifi_adb_disabled ] || apply_setting_if_needed global adb_enabled 1` на `:697` и `:720`, проверка маркера на `:501`)
+  - **Шаг 2 — канонический шаблон** `scripts/templates/rc_local_block.sh` — надмножество обоих: копирование seed из `/system/openstation` защищено проверкой существования (`[ -d /system/openstation ]`/`[ -f … ]`), шлюз ADB TCP — по маркеру `adb_tcp_enabled`. ASSUMPTION: `adb_enabled 1` (USB-отладка, `:697`, `:720`) применяется безусловно (раньше подавлялась маркером `wifi_adb_disabled`, которого теперь нет; USB ADB M0 не затрагивает) — откат: вернуть условие по маркеру; проверка — HW-4
+  - AND оба `.ps1` читают этот файл вместо своих heredoc (`-replace "`r`n","`n"` сохраняется; в `deploy.ps1` шаблон доставляется на станцию в base64, как уже делается для конфига); inline-блоков `# --- OPENSTATION DAEMON START ---` в `.ps1` не остаётся, кроме строк-маркеров поиска в удалённом скрипте вставки
+  - AND демон встраивает тот же файл на этапе сборки через custom command → `generated/rc_local_block.inc`; в репозитории `rc_local_block.inc` НЕ хранится (генерируется)
+  - AND `test_rc_local_templates.py`: оба скрипта ссылаются на `scripts/templates/rc_local_block.sh`; запуск `embed_text.py` во временный каталог даёт хеш sha256 в комментарии, равный хешу шаблона; каждая строка с `5555` или `adb.tcp.port` внутри шаблона находится в блоке `if [ -f /data/local/openstation/adb_tcp_enabled ]`; записей `adb.tcp.port` в `vendor/build.prop`/`prop_default` нет
+  - THE SYSTEM SHALL включать 5555 в `rc_local` (включая сторож `while true … sleep 10`, `deploy.ps1:1379-1382`) только внутри `if [ -f /data/local/openstation/adb_tcp_enabled ]`
+  - THE SYSTEM SHALL не писать `adb.tcp.port` в `vendor/build.prop` и `prop_default` (`build_service_images.ps1:881-882`, `:906`, `:1241-1242`, `:1245-1246`, `:1271-1272`)
+  - THE SYSTEM SHALL выполнять проверку `tcp5555_ok` (`deploy.ps1:1738-1746`) только при `-KeepWifiAdb`
+  - GIVEN `deploy.ps1 -KeepWifiAdb` THEN seed-конфиг содержит `wifiAdbEnabled=true` и создаётся маркер
+  - AND права `config.json` (требование 0600): `build_service_images.ps1:450-452` (init копирует `config.default.json` с `chmod 644`) → `chmod 600`; `deploy.ps1:1002` (`chmod 644 config.json`) → `chmod 600`. Чтения `config.json` в `deploy.ps1` (`:733`, `:957`) выполняются от root: скрипт прерывается без `uid=0` (`:700-711` для adbd, `:724` для SSH), переключение на `su -c`/`adb root` не требуется; тест `test_rc_local_templates.py` проверяет отсутствие `chmod 644 …config.json` в обоих скриптах
+  - AND подсказки `deploy.ps1:1971-1972` («Веб-пульт … `http://${stationIp}:8080`», `station-max.local:8080`) заменены (LAN-веб-пульта больше нет)
+  - AND тест `test_adb_tcp_inventory.py` сканирует `scripts/**`, `daemon/src/**`, `daemon/web_ui/**`, `README.md` по `5555|adb.tcp.port|adb_tcp`: каждое совпадение вне гейта есть в `adb_tcp_allowlist.txt` (клиентские `adb connect`: `deploy.ps1:170,490,498`, `post_fix_misc.ps1:46,60`, `rollback.ps1:79,179,186`; `FLASH_OPENSTATION.bat:46`; строки README/web_ui)
+- check:
+  - `python3 -m unittest discover -s scripts/tests -t .` (в CI)
+  - host-сборка: `rc_local_block.inc` генерируется, NDK-сборка не сломана
+  - PowerShell Parser синтаксис-проверка скриптов — только локально (CI на ubuntu)
+  - (satisfies AC-4, часть скриптов; AC-6 права; HW-4 — на станции)
+
+## T-7b — Миграция `rc_local` на существующих установках
+- after: T-7
+- files:
+  - `daemon/src/system/rc_local_migration.{hpp,cpp}`
+  - `daemon/src/main.cpp` (вызов при `is_upgrade`, подсказка, поля `/api/status.security`)
+  - `daemon/src/config.{hpp,cpp}` (`security.rcLocalMigrationAttempts`)
+  - `daemon/src/security/audit_log.{hpp,cpp}` (события миграции; файл создан в T-5/T-9)
+  - `daemon/tests/rc_local_migration_test.cpp`
+  - `daemon/CMakeLists.txt` (`rc_local_migration_test` = `system/rc_local_migration.cpp` + `security/audit_log.cpp`, без `station_helpers.cpp`; `target_compile_definitions(rc_local_migration_test PRIVATE OPENSTATION_VENDOR_ROOT="<каталог теста>")` — ТОЛЬКО для тестовой цели; `openstationd` собирается без этого define и использует жёстко прописанный `"/vendor"`)
+  - `daemon/tests/contract/m0-deltas.json` (поля `security.vendorRw`, `security.adbTcpResidual` в `/api/status`, AC-4)
+- acceptance:
+  - **Механизм.** Демон читает `/vendor/bin/rc_local.sh`, собирает новый текст (замена между маркерами блоком из `generated/rc_local_block.inc`) и сохраняет его во временный файл в `/data/local/openstation`; затем запускает сгенерированный shell-скрипт по существующему образцу `hw/hardvol_policy.cpp` (тело скрипта `:252-309`, ремонт `/vendor` — `mount -o rw,remount /vendor` … `mount -o ro,remount /vendor` на `:269-278`, запуск через `run_shell_with_timeout(cmd, 25, …)` на `:310`). `run_shell_with_timeout` живёт в `station_helpers.cpp` (`:578`), поэтому миграция получает его через инжектируемый `ShellRunner` (`std::function`); демон передаёт обёртку, тест — свой раннер. Таймаут всего скрипта — 30 с
+  - **Шаги скрипта:** `mount -o rw,remount /vendor` → записать `rc_local.sh.new` → `sh -n` (mksh на устройстве) → бэкап `rc_local.sh.openstation.bak` (только если его не было) → на `.new` ДО переименования `chown root:shell`, `chmod 755`, `restorecon` → `rename` `.new` → `rc_local.sh` → `sync` → `mount -o ro,remount /vendor` с ≤ 3 повторами с паузой 1 с; при сбое до `rename` — удалить `.new`, вернуть `ro`
+  - GIVEN `ro`-ремонт не удался после 3 попыток THEN лог, аудит `vendor_left_rw`, `/api/status.security.vendorRw=true`
+  - GIVEN `is_upgrade` AND `/vendor/bin/rc_local.sh` с маркерами `# --- OPENSTATION DAEMON START/END ---` WHEN запускается миграция `rc_local_adb_gate_v1` THEN блок заменён новым из встроенного шаблона
+  - GIVEN сбой на любом шаге THEN восстановление, лог, аудит `rc_local_migration_failed`, миграция НЕ отмечена применённой, повтор на следующих загрузках ≤ 3 раз (счётчик `security.rcLocalMigrationAttempts`)
+  - GIVEN отсутствие маркеров THEN no-op и аудит `rc_local_migration_skipped`
+  - **Завершение старого сторожа (M-1), сразу после успешной замены файла:** демон обходит `/proc/<pid>/cmdline`; совпадением считается ровно `/system/bin/sh\0/vendor/bin/rc_local.sh\0` или `sh\0/vendor/bin/rc_local.sh\0` (фактическая форма проверяется на HW-4: эмулятор `rc_local` не выполняет); шлёт `SIGTERM`; затем очищает свойства ADB TCP; новый блок вступает в силу со следующей загрузки
+    - Сигнал шлётся по pid, а не по группе процессов: проверено, что `rc_local` запускает демон БЕЗ `--daemon` (`scripts/build_service_images.ps1:458`, шаблон `deploy.ps1:1227` — `openstationd … &` внутри подоболочки), поэтому `setsid` из `main.cpp:209-216` (ветка `--daemon`) не выполняется и демон остаётся в той же группе процессов, что и сторож; `kill(-pgid)` убил бы демона. Исключаются собственный pid демона и процессы, чей cmdline не совпал; верхнеуровневая оболочка `rc_local` (родитель которой не совпадает по cmdline, т. е. запущена init) не трогается — завершаются только её дочерние подоболочки-сторожа (у форка тот же cmdline). Вывод и риск — в `plan.md`, §5a
+    - Правило отбора (R-1, ревью безопасности цикл 3): целью считается только «лист» среди совпавших — совпадающий процесс, у которого нет потомков с совпадающим cmdline (дерево строится по `PPid` из `/proc/<pid>/status`). Так верхнеуровневая оболочка, если жива, исключается (у неё есть совпадающий потомок-сторож), а если она уже вышла и сторож усыновлён init, сторож остаётся листом и завершается. Перепроверка после `SIGTERM` считает неудачей только оставшиеся листья. Собственный pid демона всегда исключён.
+    - После `SIGTERM` ждать до 2 с и перепроверить: оставшийся совпадающий лист = неудача
+    - GIVEN завершение или миграция не удались (в т. ч. `skipped`/`failed` при выставленных ранее свойствах ADB TCP) THEN `/api/status.security.adbTcpResidual=true`, аудит события; лаунчер показывает постоянный баннер (T-12b)
+  - AND повторная очистка свойств ADB через 30 с и через 60 с после миграции остаётся (защита от гонок)
+  - AND подсказка «Перезагрузите станцию для применения настроек безопасности» показывается только если ADB был включён; демон перезагрузку не планирует
+  - AND остаточное окно (сторож и заодно его защита USB-гаджета остановлены до перезагрузки) отражено в README и `progress.md`
+  - AND в `m0-deltas.json` добавлены `security.vendorRw`, `security.adbTcpResidual` со ссылкой на AC-4
+- check:
+  - `rc_local_migration_test` с фиктивным vendor-корнем (`OPENSTATION_VENDOR_ROOT`) и раннером, который запускает скрипт через `/bin/sh` с функциями-заглушками `mount`/`chown`/`restorecon`/`sleep` (заглушка `mount` умеет падать N раз): блок заменён; провал `sh -n` → восстановление; нет маркеров → no-op + аудит; бэкап сохранён и не перезаписан; `chown`/`chmod`/`restorecon` вызваны на `.new` до `rename`; ro-ремонт с 1–2 неудачами → успех, с 3 → `vendor_left_rw`; идемпотентность; лимит 3 попытки; поиск процессов — на поддельном `proc`-каталоге (cmdline обеих форм, чужой cmdline не трогается, свой pid исключён; сценарий A — верхняя оболочка жива со сторожем-потомком → убит только сторож, перепроверка успешна; сценарий B — верхняя вышла, сторож с PPid=1 → сторож убит; сценарий C — два уровня вложенных подоболочек → убит только лист)
+  - Python-тест T-7: `rc_local_block.inc` совпадает с шаблоном по sha256
+  - на устройстве — только HW-4 (старый сторож завершён без перезагрузки; `/vendor` снова `ro`; форма cmdline; сломанный `rc_local` останавливает только автозапуск OpenStation, Android грузится; бэкап рядом). Хостовой `sh -n` — это bash/dash, а не mksh: расхождение синтаксиса видно только на HW-4
+  - (satisfies AC-4 для существующих установок; эффект на реальных станциях подтверждается ТОЛЬКО HW-4, публикация без HW-4 запрещена)
+
+## T-10 — OTA с форка
+- after: T-7b
+- files:
+  - `daemon/src/config.{hpp,cpp}`
+  - `daemon/src/main.cpp` (`repoTrusted`)
+  - `daemon/tests/config_defaults_test.cpp`
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN свежая установка THEN `ota.repo="v1rus-dev/OPENSTATION"`
+  - GIVEN обновление с `Olegu621/OPENSTATION` THEN repo сменён один раз (`ota_repo_fork_v1`)
+  - GIVEN свой repo THEN он не меняется и `/api/status.ota.repoTrusted=false`, в логе предупреждение
+  - AND в `m0-deltas.json` добавлены `ota.repo`/`ota.repoTrusted` с ссылкой на AC-7
+- check:
+  - `config_defaults_test`
+  - эмулятор: сценарий миграции
+  - (satisfies AC-7)
+
+## T-12a — Уведомление после обновления: часть демона
+- after: T-10
+- files:
+  - `daemon/src/main.cpp` (`upgradeNotice`, LED-замок, фраза, HPD-детекция ТВ)
+  - `daemon/src/hw/led_glyphs_m0.hpp`
+  - `daemon/src/hw/audio_engine.{hpp,cpp}` (`play_wav_asset`)
+  - `daemon/tests/upgrade_detection_test.cpp`
+  - `daemon/tests/contract/m0-deltas.json`
+- acceptance:
+  - GIVEN обновление (старый `config.json`, `lastRunVersion` ниже) THEN `/api/status.upgradeNotice.pending=true` до `POST /api/config {"ui":{"securityNoticeShown":true}}`
+  - GIVEN свежая установка THEN `pending=false`
+  - AND LED-замок 5 с только при обновлении
+  - AND наличие ТВ определяется по HDMI HPD из `hdmi_route_worker`; при отсутствии ТВ вызывается `play_wav_asset(phrase)`, а при отсутствии файла логируется `phrase_missing`
+  - AND в `m0-deltas.json` добавлена запись `upgradeNotice` с ссылкой на AC-8
+- check:
+  - `upgrade_detection_test` (флаг `pending`)
+  - эмулятор: сценарий обновления
+  - (satisfies AC-8, часть демона; AC-8 для станций без ТВ остаётся ОТКРЫТЫМ для `closed-emulator` до `SAMPLES-1`; HPD — пункт HW-4)
+
+## T-11 — Лаунчер без веб-пульта в LAN
+- after: T-3
+- files:
+  - `launcher/.../{MainActivity,SetupWizardActivity,YandexMusicActivity,SetupAddress}.kt`
+  - `launcher/app/src/main/res/values/strings.xml`
+  - `launcher/app/src/test/.../SetupAddressTest.kt` (удалить)
+  - `scripts/tests/test_launcher_no_lan_remote.py`
+- acceptance:
+  - THE SYSTEM SHALL не содержать в `launcher/app/src/main` ни `:8080` вне `127.0.0.1:8080`, ни `station-max.local`, ни `webUrl(`/`wizardUrl(`, ни вызовов `QrGenerator` для веб-пульта
+  - AND строки `remote_moved_to_app`, `setup_skip_later`, `setup_skip_consequence` есть в ресурсах
+  - AND шаги мастера «Ключ Gemini» и «Яндекс Музыка» имеют кнопку «Пропустить»
+- check:
+  - `python3 -m unittest discover -s scripts/tests -t .`
+  - `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`
+  - (satisfies AC-41a)
+
+## T-12b — Уведомление после обновления: часть лаунчера и переключатель ADB
+- after: T-11, T-12a, T-6
+- files:
+  - `launcher/.../SecurityNoticeController.kt`, `SecurityNoticePolicy.kt`
+  - `launcher/.../MainActivity.kt` (`onResume`, пункт «О безопасности»)
+  - `launcher/.../` настройки «Станция»: переключатель «Отладка по сети (ADB)»
+  - `launcher/.../` постоянный баннер при `security.adbTcpResidual=true`
+  - `launcher/app/src/main/res/values/strings.xml`
+  - `launcher/src/test/.../SecurityNoticePolicyTest.kt`
+- acceptance:
+  - GIVEN `upgradeNotice.pending=true` THEN лаунчер показывает диалог AC-8 с фокусом на «Понятно», без автозакрытия
+  - AND пункт «О безопасности» показывает тот же текст
+  - AND GIVEN `/api/status.security.adbTcpResidual=true` THEN лаунчер показывает постоянный баннер «Сетевая отладка ещё не отключена — перезагрузите станцию» (не закрывается пользователем, исчезает при `false`; строка в `strings.xml`)
+  - AND переключатель «Отладка по сети (ADB)» (Настройки → Станция) вызывает `POST /api/system/wifi_adb` после диалога подтверждения с фокусом по умолчанию на «Отмена»
+- check:
+  - `SecurityNoticePolicyTest` (в т. ч. логика показа баннера по `adbTcpResidual`)
+  - `./gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug`
+  - эмулятор: скриншот диалога, переключателя и баннера (статус подменяется вручную)
+  - (satisfies AC-8, часть лаунчера)
+
+## T-13 — `m0-deltas.json` (проверка), эмуляторный e2e M0
+- after: T-4, T-4b, T-6, T-7, T-7b, T-8, T-9, T-10, T-11, T-12a, T-12b
+- files:
+  - `tools/api_baseline/m0_e2e.sh`
+  - `daemon/tests/contract/m0-deltas.json` (только проверка, без правок)
+- acceptance:
+  - GIVEN сборка ветки после T-4…T-12b (включая T-4b) в эмуляторе WHEN `replay.py --deltas m0-deltas.json` THEN 0 расхождений AND `m0-deltas.json` не менялся с момента последней задачи, которая его меняла
+  - AND `m0_e2e.sh` проходит все проверки: порты (`ss -ltn`), mDNS (нет `_http._tcp`, нет `_wyoming._tcp`/`_adb._tcp` при выключенных флагах), `--list-build-flags`, `--list-tools` (исполнитель через Gemini-мок не проверяется), `--dump-setup-json` diff с эталонами T-3 для 4 конфигураций (AC-2), ADB-свойства, права файлов и каталога, миграции, APK из `pending_apks`/OTA, perf-информатив
+- check:
+  - вывод `m0_e2e.sh` (exit 0) записан в `progress.md`
+  - (satisfies AC-1 после M0, AC-2 setup-JSON, AC-3…AC-7 в эмуляторе)
+
+## T-14 — CI и release-проверки
+- after: T-3, T-4, T-4b, T-7, T-7b, T-11
+- files:
+  - `.github/workflows/ci.yml`
+  - `scripts/build_firmware.ps1`
+  - `scripts/build_service_images.ps1`
+  - `scripts/tests/__init__.py`
+- acceptance:
+  - THE SYSTEM SHALL в CI запускать Python-тесты (`scripts/tests`, `tools/api_baseline/tests`), ctest с новыми тестами и проверку `strings` по артефакту NDK: маркер `OPENSTATION_BUILD_FLAGS=SIM:0;SHELL:0;ANON:0;SAS:<n>` присутствует, строки `shell_exec`, `adb_exec`, `полный ADB и root-доступ` отсутствуют
+  - THE SYSTEM SHALL в release-скриптах прерывать сборку при `SIM:1`, `SHELL:1` или найденной запрещённой строке
+  - IF проверка не может выполниться THEN release-скрипт падает, а не пропускает молча
+  - AND проверка `strings` на `OPENSTATION_SIM` не используется
+  - AND `OPENSTATION_VENDOR_ROOT` — compile-time define только тестовой цели `rc_local_migration_test` (T-7b); release-бинарь `openstationd` содержит жёстко прописанный `/vendor`; `strings` по release-бинарю не находит тестовый корень vendor (путь содержит маркер `openstation-test-vendor`); проверка — в CI и release-скриптах, при её невозможности скрипт падает
+  - AND PowerShell-проверки скриптов выполняются только локально (CI на ubuntu) — отражено в CI-комментарии и README разработчика
+- check:
+  - локальный прогон эквивалентных команд CI
+  - тест-подмена: сборка с `-DOPENSTATION_SIM=ON` проваливает release-проверку; отсутствие `strings` проваливает её; сборка с `-DOPENSTATION_VENDOR_ROOT=…` у `openstationd` (подмена) проваливает проверку тестового корня
+  - (satisfies Constraints спецификации)
+
+## T-15 — Документация и спецификация
+- after: T-13
+- files:
+  - `README.md`
+  - `daemon/web_ui/index.html` (подписи про `station-max.local:5555`)
+  - `docs/capabilities/02-api-reference.md`
+  - `docs/capabilities/04-mobile-app-implications.md`
+  - `docs/specs/2026-11-30-platform-foundation-secure-api.md`
+  - `docs/plans/m0-network-lockdown/progress.md`
+- acceptance:
+  - THE SYSTEM SHALL отражать в доках:
+    - 8080 только loopback; веб-интерфейс только локальный; нет `_http._tcp`;
+    - Wyoming и ADB выключены по умолчанию;
+    - `secrets.json`;
+    - `ota.repoTrusted`;
+    - `upgradeNotice`
+  - AND README: раздел «Безопасность» (порты, отключение веб-пульта, рекомендация сменить секреты, сломанные интеграции, как включить Wyoming и ADB обратно)
+  - AND README: «до M3 любое приложение на станции может вызывать API на 127.0.0.1:8080 с root-последствиями, включая повторное включение ADB через /api/system/wifi_adb; M0 закрывает только LAN-поверхность»
+  - AND README: пути восстановления (переключатель на ТВ; USB ADB, если доступен — доступность на Station Max не подтверждена, проверяется в HW-4; повторный деплой требует `-KeepWifiAdb`)
+  - AND README: предупреждение о даунгрейде демона без `rollback.ps1`; остаточное окно старого сторожа `rc_local` (сторож завершается демоном сразу после миграции; при неудаче — флаг `adbTcpResidual` и баннер, гарантированное закрытие после перезагрузки); после отката/даунгрейда и возврата `secrets.json` главный, значения, изменённые под старым демоном, нужно ввести заново; принятый риск пользовательского `geminiProxyHost`
+  - AND упоминания 5555/`adb connect` в README и `web_ui` актуализированы и согласованы с `adb_tcp_allowlist.txt`
+  - AND спецификация: AC-6 «каталог `/data/local/openstation` 0711 (листинг закрыт; защита секретов — права файлов 0600)» и раздел `## Change log` с записью от 2026-11-30 (выполнено при ревизии плана, здесь проверяется)
+- check:
+  - grep по ключевым словам
+  - ревью в `/finalize`
+  - (satisfies AC-8 часть README)
