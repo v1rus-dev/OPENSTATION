@@ -125,11 +125,13 @@ if(ANDROID)
         src/api/router.cpp
         src/api/scope_predicates.cpp
         src/api/legacy/status_config_routes.cpp
+        src/api/legacy/assistant_routes.cpp
         src/api/legacy/music_audio_routes.cpp
         src/api/legacy/device_misc_routes.cpp
         src/api/legacy/ota_apps_plugins_routes.cpp
         src/api/legacy/setup_system_routes.cpp
         src/api/legacy/status_config_routes.cpp
+        src/api/legacy/assistant_routes.cpp
         src/api/legacy/music_audio_routes.cpp
         src/api/legacy/device_misc_routes.cpp
         src/api/legacy/ota_apps_plugins_routes.cpp
