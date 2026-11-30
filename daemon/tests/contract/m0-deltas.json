@@ -23,7 +23,7 @@
     {
       "path": "config.ui",
       "ac": "AC-3, AC-8",
-      "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice). T-12a: + upgradeNoticeArmed (keeps the notice pending across restarts)."
+      "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice). T-12a: + upgradeNoticeArmed (keeps the notice pending across restarts). T-15: + wyomingDisabledByMigration."
     },
     {
       "path": "config.network.wifiAdbEnabled",
@@ -88,7 +88,7 @@
     {
       "path": "upgradeNotice",
       "ac": "AC-8",
-      "note": "T-12a: new top-level status section {pending}; true after an upgrade until POST /api/config {\"ui\":{\"securityNoticeShown\":true}}, false on a fresh install."
+      "note": "T-12a: new top-level status section {pending}; T-15: + wyomingDisabledByMigration (true only when wyoming_disable_v1 switched an enabled Wyoming off and it is still off); pending true after an upgrade until POST /api/config {\"ui\":{\"securityNoticeShown\":true}}, false on a fresh install."
     },
     {
       "path": "firmwareVersion",

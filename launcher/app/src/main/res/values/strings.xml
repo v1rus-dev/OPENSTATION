@@ -10,6 +10,7 @@
     <string name="setup_skip">Пропустить</string>
     <string name="security_notice_title">Веб-пульт в сети отключён</string>
     <string name="security_notice_text">Так никто в вашей сети не сможет управлять станцией без разрешения. Управление с телефона появится в приложении OpenStation. Ключ Gemini и пароли Home Assistant/MQTT лучше заменить: Настройки → Ассистент / Умный дом.</string>
+    <string name="security_notice_wyoming">Голосовой сателлит Wyoming (Home Assistant) отключён при обновлении. Включить его обратно можно с компьютера по ADB — команда в README, раздел «Безопасность».</string>
     <string name="security_notice_ok">Понятно</string>
     <string name="security_about_label">О безопасности</string>
     <string name="security_banner_residual_adb">Сетевая отладка ещё не отключена — перезагрузите станцию</string>

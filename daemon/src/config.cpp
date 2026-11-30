@@ -557,6 +557,7 @@ json::Value DaemonConfig::to_json() const {
     uiv["lastRunVersion"] = Value::make_str(ui.last_run_version);
     uiv["securityNoticeShown"] = Value::make_bool(ui.security_notice_shown);
     uiv["upgradeNoticeArmed"] = Value::make_bool(ui.upgrade_notice_armed);
+    uiv["wyomingDisabledByMigration"] = Value::make_bool(ui.wyoming_disabled_by_migration);
     root["ui"] = std::move(uiv);
 
     return root;
@@ -800,6 +801,7 @@ void DaemonConfig::from_json(const json::Value& v) {
         if (auto* x = u->get("lastRunVersion"); x && x->is_str()) ui.last_run_version = x->as_str();
         if (auto* x = u->get("securityNoticeShown"); x && x->is_bool()) ui.security_notice_shown = x->as_bool();
         if (auto* x = u->get("upgradeNoticeArmed"); x && x->is_bool()) ui.upgrade_notice_armed = x->as_bool();
+        if (auto* x = u->get("wyomingDisabledByMigration"); x && x->is_bool()) ui.wyoming_disabled_by_migration = x->as_bool();
     }
 
     sanitize_and_validate();
@@ -981,6 +983,8 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
             } else if (id == "wyoming_disable_v1") {
                 // Pre-M0 builds listened for Wyoming on the LAN by default; switch it off once.
                 // A later manual enable is kept because the id stays recorded.
+                // Only a Wyoming that was actually on gets the "how to turn it back on" hint in the notice.
+                if (cfg.wyoming.enabled) cfg.ui.wyoming_disabled_by_migration = true;
                 cfg.wyoming.enabled = false;
             } else if (id == "wifi_adb_reset_v1") {
                 // Pre-M0 builds could persist network.wifiAdbEnabled=true; reset once (AC-4).

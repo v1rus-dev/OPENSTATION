@@ -59,8 +59,13 @@ internal class SecurityNoticeController(
         renderAdbChip()
     }
 
+    /** Last `upgradeNotice.wyomingDisabledByMigration`; also used by the "About security" item. */
+    private var wyomingDisabledByMigration = false
+
     fun onStatus(root: JSONObject) {
-        val pending = root.optJSONObject("upgradeNotice")?.optBoolean("pending", false) ?: false
+        val notice = root.optJSONObject("upgradeNotice")
+        val pending = notice?.optBoolean("pending", false) ?: false
+        wyomingDisabledByMigration = notice?.optBoolean("wyomingDisabledByMigration", false) ?: false
         val sec = root.optJSONObject("security")
         val kind = SecurityNoticePolicy.banner(
             adbTcpResidual = sec?.optBoolean("adbTcpResidual", false) ?: false,
@@ -87,7 +92,14 @@ internal class SecurityNoticeController(
     private fun showNotice(acknowledge: Boolean) {
         if (activity.isFinishing || activity.isDestroyed) return
         val body = TextView(activity).apply {
-            text = activity.getString(R.string.security_notice_text)
+            text = SecurityNoticePolicy.noticeParts(wyomingDisabledByMigration).joinToString("\n\n") {
+                activity.getString(
+                    when (it) {
+                        SecurityNoticePolicy.NoticePart.MAIN -> R.string.security_notice_text
+                        SecurityNoticePolicy.NoticePart.WYOMING_RESTORE -> R.string.security_notice_wyoming
+                    }
+                )
+            }
             textSize = 22f
             setPadding(dp(24), dp(12), dp(24), dp(8))
         }

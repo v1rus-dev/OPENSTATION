@@ -52,6 +52,18 @@ class SecurityNoticePolicyTest {
     }
 
     @Test
+    fun noticeMentionsWyomingOnlyWhenMigrationDisabledIt() {
+        assertEquals(
+            listOf(SecurityNoticePolicy.NoticePart.MAIN, SecurityNoticePolicy.NoticePart.WYOMING_RESTORE),
+            SecurityNoticePolicy.noticeParts(wyomingDisabledByMigration = true)
+        )
+        assertEquals(
+            listOf(SecurityNoticePolicy.NoticePart.MAIN),
+            SecurityNoticePolicy.noticeParts(wyomingDisabledByMigration = false)
+        )
+    }
+
+    @Test
     fun adbToggleFlipsReportedState() {
         assertEquals("disable", SecurityNoticePolicy.adbToggleAction(currentlyEnabled = true))
         assertEquals("enable", SecurityNoticePolicy.adbToggleAction(currentlyEnabled = false))

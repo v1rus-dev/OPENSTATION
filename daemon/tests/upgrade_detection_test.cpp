@@ -71,6 +71,24 @@ int main() {
         assert(!old.wyoming.enabled && !old.network.wifi_adb_enabled);
     }
 
+    {   // T-15: the notice learns whether wyoming_disable_v1 actually switched Wyoming off.
+        DaemonConfig on;
+        on.wyoming.enabled = true;
+        run_security_migrations(on, true);
+        assert(!on.wyoming.enabled && on.ui.wyoming_disabled_by_migration);
+        assert(wyoming_disabled_by_migration(on));
+        on.wyoming.enabled = true;                       // manual re-enable: the hint is no longer needed
+        assert(!wyoming_disabled_by_migration(on));
+        DaemonConfig off;                                // Wyoming was already off: nothing to undo
+        off.wyoming.enabled = false;
+        run_security_migrations(off, true);
+        assert(!off.ui.wyoming_disabled_by_migration && !wyoming_disabled_by_migration(off));
+        DaemonConfig fresh;                              // fresh install: migration only recorded
+        fresh.wyoming.enabled = true;
+        run_security_migrations(fresh, false);
+        assert(fresh.wyoming.enabled && !fresh.ui.wyoming_disabled_by_migration);
+    }
+
     // --- detect_existing_install ---
     const std::string dir = "/tmp/upgrade_detection_" + std::to_string(getpid());
     assert(system(("mkdir -p " + dir).c_str()) == 0);

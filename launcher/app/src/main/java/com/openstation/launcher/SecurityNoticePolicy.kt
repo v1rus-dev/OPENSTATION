@@ -29,6 +29,17 @@ internal object SecurityNoticePolicy {
         else -> Banner.NONE
     }
 
+    enum class NoticePart { MAIN, WYOMING_RESTORE }
+
+    /**
+     * Paragraphs of the notice. The Wyoming paragraph (how to turn it back on) is added only when the
+     * daemon reports that the `wyoming_disable_v1` migration switched it off
+     * (`upgradeNotice.wyomingDisabledByMigration`); a station that never had Wyoming on gets no extra line.
+     */
+    fun noticeParts(wyomingDisabledByMigration: Boolean): List<NoticePart> =
+        if (wyomingDisabledByMigration) listOf(NoticePart.MAIN, NoticePart.WYOMING_RESTORE)
+        else listOf(NoticePart.MAIN)
+
     /** Body of `POST /api/system/wifi_adb` for the switch: flip the currently reported state. */
     fun adbToggleAction(currentlyEnabled: Boolean): String =
         if (currentlyEnabled) "disable" else "enable"

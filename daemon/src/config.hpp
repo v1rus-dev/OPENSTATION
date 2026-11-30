@@ -198,6 +198,7 @@ struct UiConfig {
     std::string last_run_version;         // firmware version of the previous start ("" = unknown/legacy)
     bool security_notice_shown = false;   // upgrade notice acknowledged by the user
     bool upgrade_notice_armed = false;    // set on an upgrade; keeps `pending` true across restarts until acknowledged
+    bool wyoming_disabled_by_migration = false; // wyoming_disable_v1 switched an enabled Wyoming off (tells the notice how to undo it)
 };
 
 struct DaemonConfig {
@@ -288,6 +289,11 @@ bool is_upgrade(bool existing_install, const std::string& last_run_version, cons
 // Pure. /api/status.upgradeNotice.pending: an upgrade armed the notice and the user has not acknowledged it.
 // The armed flag is persisted, so a restart before the acknowledgement keeps the notice pending.
 inline bool upgrade_notice_pending(const UiConfig& ui) { return ui.upgrade_notice_armed && !ui.security_notice_shown; }
+// Pure. /api/status.upgradeNotice.wyomingDisabledByMigration: the migration turned Wyoming off and it is still off
+// (a manual re-enable makes the "how to turn it back on" hint pointless).
+inline bool wyoming_disabled_by_migration(const DaemonConfig& cfg) {
+    return cfg.ui.wyoming_disabled_by_migration && !cfg.wyoming.enabled;
+}
 // Pure. Arms the notice on an upgrade unless it was already acknowledged (later updates do not re-show it).
 inline void arm_upgrade_notice(UiConfig& ui, bool upgrade) {
     if (upgrade && !ui.security_notice_shown) ui.upgrade_notice_armed = true;

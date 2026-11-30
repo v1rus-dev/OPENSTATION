@@ -192,6 +192,7 @@ eq "ota.repoTrusted (AC-7)" "$(echo "$ST" | jget 'd["ota"]["repoTrusted"]')" "Tr
 eq "migration ids recorded" "$(echo "$ST" | jget 'sorted(set(["agent_mode_reset_v1","system_prompt_default_v1","wyoming_disable_v1","wifi_adb_reset_v1","ota_repo_fork_v1"]) - set(d["config"]["security"]["migrations"]))')" "[]"
 eq "lastRunVersion = current firmware" "$(echo "$ST" | jget 'd["config"]["ui"]["lastRunVersion"] == d["firmwareVersion"]')" "True"
 eq "upgradeNotice.pending after upgrade (AC-8)" "$(echo "$ST" | jget 'd["upgradeNotice"]["pending"]')" "True"
+eq "upgradeNotice.wyomingDisabledByMigration after upgrade with Wyoming on (AC-8)" "$(echo "$ST" | jget 'd["upgradeNotice"]["wyomingDisabledByMigration"]')" "True"
 echo "INFO  rc_local gate (emulator has no /vendor/bin/rc_local.sh): attempts=$(echo "$ST" | jget 'd["config"]["security"]["rcLocalMigrationAttempts"]') migrations=$(echo "$ST" | jget 'd["config"]["security"]["migrations"]')"
 AUDIT="$(sh_ "cat $D/audit.log")"
 echo "$AUDIT" | grep -q migration_applied && ok "audit.log has migration_applied events" || bad "audit.log has migration_applied events" "$AUDIT"
@@ -380,6 +381,7 @@ sh_ "rm -f $D/config.json $D/secrets.json $D/audit.log $D/.last_booted_fw_ver" >
 start_daemon
 ST="$(api /api/status)"
 eq "fresh: upgradeNotice not pending (AC-8)" "$(echo "$ST" | jget 'd["upgradeNotice"]["pending"]')" "False"
+eq "fresh: upgradeNotice.wyomingDisabledByMigration false (AC-8)" "$(echo "$ST" | jget 'd["upgradeNotice"]["wyomingDisabledByMigration"]')" "False"
 eq "fresh: agentMode false (AC-3)" "$(echo "$ST" | jget 'd["config"]["assistant"]["agentMode"]')" "False"
 eq "fresh: wyoming off, wifiAdb off" "$(echo "$ST" | jget '[d["config"]["wyoming"]["enabled"], d["config"]["network"]["wifiAdbEnabled"]]')" "[False, False]"
 eq "fresh: ota.repo = fork" "$(echo "$ST" | jget 'd["config"]["ota"]["repo"]')" "v1rus-dev/OPENSTATION"

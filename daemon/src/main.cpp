@@ -4123,6 +4123,7 @@ fi
         {
             Value un = Value::make_obj();
             un["pending"] = Value::make_bool(upgrade_notice_pending(c.ui));
+            un["wyomingDisabledByMigration"] = Value::make_bool(wyoming_disabled_by_migration(c));
             root["upgradeNotice"] = std::move(un);
         }
         root["plugins"] = plugins.get_summary_json();
