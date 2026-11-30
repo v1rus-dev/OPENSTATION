@@ -84,7 +84,7 @@
   - `daemon/tests/http_server_router_it.cpp` (new), `daemon/tests/http_bind_test.cpp` (обновить)
   - `scripts/check_release_binary.py`, `scripts/tests/test_check_release_binary.py` (маркер `openstation-test-counters` запрещён)
 - acceptance:
-  - THE SYSTEM SHALL обрабатывать соединение в порядке: заголовки → WS-апгрейд `/ws` (с `host_origin_decision`) → chunked `501` → `OPTIONS` `204` без CORS-заголовков → статика (не `/api/`) → `on_headers` (маршрут, `413 body_too_large` по `Content-Length` > `body_limit` до чтения тела, шаг 1) → тело по `RouteSpec` → `on_body`
+  - THE SYSTEM SHALL обрабатывать соединение в порядке: заголовки → **`host_origin_decision` для всех запросов (как M0, до любых ответов)** → WS-апгрейд `/ws` → chunked `501` → `OPTIONS` `204` без CORS-заголовков → статика (не `/api/`) → `on_headers` (маршрут, `413 body_too_large` по `Content-Length` > `body_limit` до чтения тела, шаг 1) → тело по `RouteSpec` → `on_body`
   - THE SYSTEM SHALL помечать любой отказ до полного чтения тела `must_close` и закрывать соединение
   - THE SYSTEM SHALL сохранять перегрузку `start(port, ApiHandler, ws_cb)` через `LegacyLambdaRouter` с прежними лимитами (160 МБ `body_file` для `/api/apps/install`, 24 МБ в память для `/api/bootanim/upload`, 2 МБ остальные), поэтому `main.cpp` не меняется и replay = 0
   - THE SYSTEM SHALL при наличии `X-Content-SHA256` у `body_file` считать SHA-256 на лету и отвечать `400 body_hash_mismatch` с удалением файла при несовпадении
@@ -94,9 +94,10 @@
     - токен без `admin`, `POST /api/config` с admin-ключом → `403` после чтения тела ≤ `body_limit` (AC-10);
     - `Content-Length` > `body_limit` → `413` до чтения тела (AC-10);
     - стриминг 160 МБ в `body_file` и 24 МБ `bootanim/upload` в память проходят; прочие маршруты до 2 МБ; chunked → `501`; неизвестный legacy-путь → `404 {"error":"unknown endpoint"}`; `OPTIONS` → `204` без CORS (AC-11)
+  - GIVEN чужой `Host` (DNS-rebinding) или чужой `Origin` WHEN запрос на статику веб-UI, `OPTIONS`, chunked-POST, неизвестный `/api/…`, `/ws`-апгрейд THEN `403 host_forbidden|origin_forbidden` во всех пяти случаях (инвариант M0), тело не читается
   - AND release-бинарь не содержит маркера тестовых счётчиков
 - check:
-  - ctest `http_server_router_it`, `http_bind_test`; `test_check_release_binary`
+  - ctest `http_server_router_it` (в т. ч. под TSan), `http_bind_test`; `test_check_release_binary`
   - DoD-ветки (replay 0, `m0_e2e.sh --expect-anon 1` зелёный; на этой задаче ANON ещё ни на что не влияет)
   - (AC-10, AC-11)
 
@@ -112,10 +113,11 @@
   - GIVEN dev-сборка `ALLOW_ANON_LOOPBACK=ON` WHEN legacy-запрос с loopback без токена THEN поведение как раньше (`anonymous_local`), replay 0 (AC-13)
   - GIVEN сборка `ALLOW_ANON_LOOPBACK=OFF` WHEN legacy-запрос без токена THEN `401 {"error":"unauthorized"}` до чтения тела (AC-13, охрана компиляции)
   - GIVEN запрос с `Authorization` WHEN любой маршрут THEN `401` (M1: токенов нет)
-  - AND legacy `/ws` и статика веб-UI работают как раньше
+  - AND legacy `/ws` и статика веб-UI работают как раньше **в обеих сборках** (`ANON=ON` и `OFF`): они не проходят `auth`, только host/origin (§9 плана)
+  - AND при `ANON=ON` демон пишет на старте `WARN anonymous loopback auth ENABLED (dev build, not for release)`
 - check:
   - ctest `legacy_chain_it` (host: `Host`/`Origin`-правила, `anonymous_local` вкл/выкл на двух сборках тестовой цели, `Authorization` → `401`, legacy `/ws` апгрейд)
-  - DoD-ветки; `m1_e2e.sh`: `/api/status` без токена `200` (ANON=ON), `Authorization: Bearer x` → `401`, установка APK через `/api/apps/install_path` проходит
+  - DoD-ветки; `m1_e2e.sh`: `/api/status` без токена `200` (ANON=ON), в `ANON=OFF`-прогоне `401`, а `/ws` и `/` отвечают, `Authorization: Bearer x` → `401`, установка APK через `/api/apps/install_path` проходит
   - (AC-13 loopback-часть)
 
 ## T-6 — Миграция, шаг 1: именованные функции в `main.cpp`
@@ -177,7 +179,7 @@
   - THE SYSTEM SHALL после задачи не иметь в `main.cpp` тел legacy-обработчиков: только создание объектов, `XxxDeps`, `register_*_routes`, главный цикл (grep `HttpResponse::json(` в `main.cpp` — 0; каждое оставшееся вхождение объясняется в описании коммита)
 - check:
   - `grep -c 'HttpResponse::json(' daemon/src/main.cpp` = 0 (или перечень с объяснением в коммите)
-  - DoD-ветки; `m1_e2e.sh` (музыка/громкость, таймер, пульт `key`, Bluetooth status)
+  - DoD-ветки; `m1_e2e.sh` (музыка/громкость, таймер, пульт `key`, Bluetooth status); информативно `perf.py --compare --runs 5` → `progress.md`
   - (AC-9; Affected Modules спецификации: `main.cpp` — композиционный корень)
 
 ## T-9 — `/api/v1/info`, ошибки v1, идентичность станции
@@ -205,8 +207,8 @@
   - `daemon/CMakeLists.txt` (host-цель `v1_routes_dump`), `daemon/tests/v1_routes_dump.cpp` (new)
   - `.github/workflows/ci.yml` (job `openapi-lint`)
 - acceptance:
-  - THE SYSTEM SHALL описывать в `openapi-v1.yaml` (OpenAPI 3.0.3) все не-compat v1-маршруты M1 (`GET /api/v1/info`), схему ошибок (`code` — перечисление всех кодов §Error codes), ответы `400…500`, `securitySchemes.bearer`, протокол WS v1 в `x-websocket` (AC-18)
-  - THE SYSTEM SHALL пинить `@redocly/cli` точно `2.85.0` (или версию, заново проверенную в день правки, с записью в `progress.md`) в `package.json` и `package-lock.json` с `integrity`
+  - THE SYSTEM SHALL описывать в `openapi-v1.yaml` (OpenAPI 3.0.3) все не-compat v1-маршруты M1 (`GET /api/v1/info`), схему ошибок (`code` — перечисление всех кодов §Error codes), ответы `400…500`, `securitySchemes.bearer`, протокол WS v1 в `x-websocket`; у `GET /api/v1/info` явный `security: []` (AC-18)
+  - THE SYSTEM SHALL пинить `@redocly/cli` точно `2.79.0` (решение оркестратора: не моложе ~14 дней; `npm audit` = 0, `plan.md` §Dependencies) в `package.json` и `package-lock.json` с `integrity` `sha512-MbaH+fA0…DLHlg==` (сверить с `npm view @redocly/cli@2.79.0 dist.integrity`)
   - GIVEN CI job `openapi-lint` (Node 22, `npm ci --ignore-scripts`, `REDOCLY_TELEMETRY=off`) WHEN `redocly lint --config docs/api/redocly.yaml --format github-actions docs/api/openapi-v1.yaml` THEN код 0; `npm audit --audit-level=moderate` — код 0
   - GIVEN `v1_routes_dump` и `redocly bundle --ext json` WHEN `openapi_routes_test.py` THEN множества `(method, path)` совпадают; отсутствие входа → ненулевой код
 - check:
@@ -245,7 +247,7 @@
   - GIVEN 8 legacy-клиентов, один не читает 10 с, синтетический главный цикл публикует `status` каждые 10 мс, прогон ≥ 60 с и ≥ 300 итераций THEN p99 итерации ≤ (прогон без клиентов) + 5 мс; p99 «publish → send» у 7 читающих ≤ 300 мс; остановленный отключён; второй `ResyncNeeded` за 10 с → `1008`; пороги p99 — ≥ 4 из 5 прогонов, прочие — в каждом (AC-15)
   - AND для типов из `ws-normalize.json` с `untriggerable` есть host-golden-тест адаптера (JSON байт-в-байт)
 - check:
-  - TSan: `ws_queue_test`; ASan: `ws_legacy_adapter_it` (частичная запись, PCM-переполнение, `want_audio`, golden), `ws_stalled_client_it`
+  - TSan: `ws_queue_test`, `ws_legacy_adapter_it`, `ws_stalled_client_it` (режим корректности, 20 с, без порогов p99); ASan: `ws_legacy_adapter_it` (частичная запись, PCM-переполнение, `want_audio`, golden), `ws_stalled_client_it` (полный прогон ≥ 60 с с порогами — в сборке без TSan)
   - DoD-ветки (main.cpp ещё вызывает обёртки; replay 0; WS-сверка с baseline T-2 через `ws_capture.py --compare`)
   - (AC-15, AC-16 часть)
 
@@ -264,7 +266,7 @@
   - AND legacy `/ws` (веб-UI) получает прежние JSON: `ws_capture.py --compare` против `ws-baseline/` — 0 расхождений, статистика telemetry в допусках baseline (AC-16)
 - check:
   - `grep -rn 'broadcast_ws_text' daemon/src | grep -v 'web/ws_bus_adapter.cpp'` — пусто
-  - DoD-ветки; `ws_capture.py --compare`; `m1_e2e.sh`: веб-UI `/ws` получает telemetry, `bus.dropped` есть в `/api/status`
+  - DoD-ветки; `ws_capture.py --compare`; информативно `perf.py --compare --runs 5` → `progress.md`; `m1_e2e.sh`: веб-UI `/ws` получает telemetry, `bus.dropped` есть в `/api/status`
   - (AC-14, AC-15, AC-16)
 
 ## T-13 — Приоритеты аудиопотоков, имена потоков, счётчики xrun
@@ -289,7 +291,7 @@
   - `.github/workflows/ci.yml` (job TSan; grep-правила AC-9/AC-16; запрет `#include "hw/` в `daemon/src/api/` и `daemon/src/core/`; Python-тесты `tools/openapi`)
   - `tools/api_baseline/m1_e2e.sh` (финал), `progress.md`
 - acceptance:
-  - THE SYSTEM SHALL в CI собирать и запускать TSan-набор (`event_bus_test`, `ws_queue_test`, `mpsc_ring_test`) отдельной конфигурацией
+  - THE SYSTEM SHALL в CI собирать и запускать TSan-набор (`event_bus_test`, `ws_queue_test`, `mpsc_ring_test`, `http_server_router_it`, `ws_legacy_adapter_it`, `ws_stalled_client_it` в режиме корректности) отдельной конфигурацией
   - THE SYSTEM SHALL в CI падать, если `req.path ==` есть в `main.cpp`, `broadcast_ws_text` есть вне адаптера, `api/`/`core/` включают `hw/*`
   - GIVEN эмулятор и dev-сборка x86_64 WHEN `m1_e2e.sh --daemon <x86_64>` THEN все проверки PASS: `--list-routes` (97 legacy + v1), цепочка (Host/Origin, `Authorization` → 401), `/api/v1/info` (форма, стабильный `id`), legacy `/ws` с 8 клиентами и 1 остановленным (остановленный отключён, демон отвечает), WS-сверка, потоки/приоритеты, `audio.xruns`, `bus`
   - AND `m0_e2e.sh --expect-anon 1` — все PASS; replay `--deltas m0 --deltas m1` — 0 расхождений; `m0-deltas.json` не изменён с M0
@@ -304,7 +306,7 @@
   - `docs/capabilities/02-api-reference.md` (роутер, `/api/v1/info`, конверт ошибок, `bus`, `audio.xruns`)
   - `docs/specs/2026-11-30-platform-foundation-secure-api.md` — только `## Change log` (AC-11 bootanim в памяти; `spkiSha256:""`/`tls:"initializing"` до M2a; AC-22 досрочно; legacy `ResyncNeeded` = снимок `telemetry`; `X-Content-SHA256` опционален до M2b; HTTP/1.0 `Host` из M0)
   - `docs/plans/roadmap.md` (статус M1)
-  - `README.md` (если описывает сборку: dev-флаг `OPENSTATION_ALLOW_ANON_LOOPBACK=ON` для эмулятора/станции до M3)
+  - `README.md`, `progress.md` (рецепты), `m0_e2e.sh`/`m1_e2e.sh` (шапки), deploy/build-скрипты эмулятора — **обязательный проход** `grep -rn 'OPENSTATION_SIM\|cmake.*ANDROID_ABI'`: каждая эмуляторная/dev-сборка явно получает `-DOPENSTATION_ALLOW_ANON_LOOPBACK=ON` (иначе лаунчер/веб-UI в эмуляторе получат `401` до M3); release-рецепты флаг не получают
 - acceptance:
   - THE SYSTEM SHALL не оставлять в документации описаний, расходящихся с кодом (`main.cpp:3956–5667` и «одна лямбда» → роутер)
   - AND `docs/specs/2026-11-30-tv-launcher-rewrite.md` не изменён

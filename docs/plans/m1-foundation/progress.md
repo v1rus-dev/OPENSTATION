@@ -37,7 +37,7 @@
 
 ## Рецепты (из M0, актуальны для M1)
 - Эмулятор: AVD `os28`, `adb root`, `adb forward tcp:18080 tcp:8080`; запросы с `Host: 127.0.0.1:8080`.
-- Dev-сборка M1 для эмулятора: NDK x86_64 + `-DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON` (рецепт NDK — шапка `tools/api_baseline/m0_e2e.sh`); release-проверка — arm64 + `scripts/check_release_binary.py` (`ANON:0`).
+- Dev-сборка M1 для эмулятора (ОБЯЗАТЕЛЬНО с ANON=ON, иначе лаунчер/веб-UI получают 401 до M3): NDK x86_64 + `-DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON` (рецепт NDK — шапка `tools/api_baseline/m0_e2e.sh`); release-проверка — arm64 + `scripts/check_release_binary.py` (`ANON:0`).
 - Replay: после рестарта демона ждать ≥ 60 с (фоновая проверка OTA); `--deltas` для M0 и M1.
 - «Свежая установка» в эмуляторе = нет `config.json`, `secrets.json` и `.last_booted_fw_ver`.
 - Демон при очистке ADB TCP перезапускает adbd — `m0_e2e.sh` делает `adb_sync`.

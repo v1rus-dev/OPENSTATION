@@ -5,7 +5,7 @@ date: 2026-11-30
 status: draft
 spec: docs/specs/2026-11-30-platform-foundation-secure-api.md
 risk_areas: [auth, perf-critical]
-review_verdict: pending   # панель multiexpert-review пропущена по решению владельца; ревью — отдельный сводный ревьюер
+review_verdict: PASS   # панель multiexpert-review пропущена по решению владельца; ревью — единый сводный ревьюер (2026-11-30): 1 BLOCK, 2 MAJOR исправлены, см. § Review
 review_blockers: []
 ---
 
@@ -53,12 +53,12 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
   - `auth`: `NoTokenAuthenticator` — нет заголовка `Authorization` → `anonymous_local` только при `OPENSTATION_ALLOW_ANON_LOOPBACK=1` **и** legacy-маршруте **и** loopback-слушателе **и** `security.legacyLoopbackAuth == "off"`; иначе `anonymous`, который проходит только маршруты без аутентификации (`/api/v1/info`). Заголовок `Authorization` присутствует → `401 unauthorized` (хранилища токенов ещё нет; fail closed). Сейчас ни один клиент демона `Authorization` не шлёт (§1).
   - `step_up`: `UnavailableStepUp` → `403 confirmation_rejected`; в M1 недостижим в продакшне (нет токенов, `anonymous_local` step-up не проходит — AC-13 «как сейчас»), достижим только с фейками в тестах.
   - `rate_limit_ip`/`rate_limit_token`: `PassThroughLimiter` (лимиты AC-27 — M2a); `audit`: обёртка с `NullAuditSink` в продакшне и записывающим sink в тестах (полный аудит — M2b, AC-33; запись в `audit.log` на каждый `403` loopback сейчас — лишний износ флеша без потребителя).
-- **`host_check`** — перенос M0-логики из `http_ws_server.cpp:548-569` в middleware 1:1 (включая принятые в M0 отличия от текста AC-13: HTTP/1.0 без `Host` или с голым `127.0.0.1`/`localhost` допустим — спотер; `Sec-Fetch-Site: cross-site` → `403 origin_forbidden`). Для WS-апгрейда `/ws` проверка остаётся в сервере тем же кодом (общая чистая функция `host_origin_decision(...)` в `api/middleware/host_check.hpp`, используется и middleware, и апгрейдом).
+- **`host_check`** — перенос M0-логики из `http_ws_server.cpp:548-569` в middleware 1:1 (включая принятые в M0 отличия от текста AC-13: HTTP/1.0 без `Host` или с голым `127.0.0.1`/`localhost` допустим — спотер; `Sec-Fetch-Site: cross-site` → `403 origin_forbidden`). **Инвариант M0 сохраняется: ни один ответ (статика, `OPTIONS`, chunked `501`, `404`, WS-апгрейд) не отдаётся без проверки Host/Origin.** Общая чистая функция `host_origin_decision(...)` в `api/middleware/host_check.hpp` вызывается сервером сразу после разбора заголовков для **всех** запросов (как `http_ws_server.cpp:548-569` в M0, до WS/статики/`OPTIONS`/маршрутов), а middleware `host_check` повторяет её первым шагом цепочки в порядке AC-13 (идемпотентно; нужен для теста порядка цепочки и для M2a-слушателей). Порядок `rate_limit_ip` и серверной проверки для запросов, отклонённых до цепочки, — вопрос M2a (Risks).
 - **Формы ошибок.** Legacy-маршруты и отказы legacy-цепочки — прежняя форма `{"error":"<code>"}` (так M0 уже отвечает `host_forbidden`/`origin_forbidden`/`bad_request`); `/api/v1/*` — конверт AC-17 (§5). Выбор формы — по монтированию (`Mount::error_style`).
 
 ### 4. Интеграция с `HttpWsServer` и поэтапная миграция обработчиков (AC-9, AC-11)
 
-- **Сервер** получает интерфейс `IRequestRouter { Phase1Result on_headers(HttpRequest&); HttpResponse on_body(HttpRequest&); }` вместо `ApiHandler` (лямбда `ws_cb` для legacy-WS-команд остаётся). `Phase1Result` = отказ (ответ) | продолжить(`body_limit`, `body_file`). Порядок в `handle_connection` после задачи: заголовки → WS-апгрейд `/ws` (с host/origin-проверкой) → chunked `501` → `OPTIONS` `204` без CORS (прежнее поведение, теперь до чтения тела) → статика веб-UI (не `/api/`) → `on_headers` (маршрут, `413 body_too_large` по `Content-Length` до чтения тела, шаг 1) → чтение тела по `RouteSpec` → `on_body` (шаг 3). `HttpRequest` дополняется `peer_ip`, `authorization`, `http_version`, `sec_fetch_site`, сырыми заголовками.
+- **Сервер** получает интерфейс `IRequestRouter { Phase1Result on_headers(HttpRequest&); HttpResponse on_body(HttpRequest&); }` вместо `ApiHandler` (лямбда `ws_cb` для legacy-WS-команд остаётся). `Phase1Result` = отказ (ответ) | продолжить(`body_limit`, `body_file`). Порядок в `handle_connection` после задачи: заголовки → **host/origin-проверка для всех запросов (`host_origin_decision`, как в M0)** → WS-апгрейд `/ws` → chunked `501` → `OPTIONS` `204` без CORS (прежнее поведение, теперь до чтения тела) → статика веб-UI (не `/api/`) → `on_headers` (маршрут, `413 body_too_large` по `Content-Length` до чтения тела, шаг 1) → чтение тела по `RouteSpec` → `on_body` (шаг 3). `HttpRequest` дополняется `peer_ip`, `authorization`, `http_version`, `sec_fetch_site`, сырыми заголовками.
 - **После любого отказа до полного чтения тела соединение закрывается** — сейчас это выполняется тривиально (всегда `Connection: close`), но инвариант кодируется явно (`must_close=true` в `Phase1Result`), потому что keep-alive появится в M2a (AC-21).
 - **Счётчик прочитанных байт тела** (`body_bytes_read` на соединение) — компилируется только в тестовых целях (`OPENSTATION_TEST_COUNTERS`, define только тестовых целей, как `OPENSTATION_VENDOR_ROOT` в M0; release-проверка `check_release_binary.py` расширяется маркером `openstation-test-counters`).
 - **`X-Content-SHA256`** для `body_file`: если заголовок есть — хэш считается на лету при стриминге (mbedcrypto, уже линкуется), несовпадение → `400 body_hash_mismatch` и удаление файла; если нет — поведение как сейчас (обязательным его сделает step-up в M2b). Ни один текущий клиент заголовок не шлёт.
@@ -93,9 +93,9 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
 
 ### 6. OpenAPI (AC-18)
 
-- `docs/api/openapi-v1.yaml` — OpenAPI 3.0.3, вручную. В M1: `GET /api/v1/info` (полная схема ответа AC-17), `components.schemas.Error` (конверт + перечисление `code`), `components.responses` для `400/401/403/404/409/410/413/428/429/500`, `servers` (`https://{host}:8443`, `http://127.0.0.1:8080`), `securitySchemes.bearer` (описан, применяется к маршрутам M2a), протокол WS v1 — расширение верхнего уровня `x-websocket` (op `subscribe|snapshot|event|resync`, коды закрытия `1008`), а не путь: путь `/api/v1/ws` появится в YAML вместе с маршрутом в M2a, иначе `openapi_routes_test` расходится с реестром. Это означает: AC-18 в M1 закрывается для маршрутов M1 и повторно проверяется в M2a.
+- `docs/api/openapi-v1.yaml` — OpenAPI 3.0.3, вручную. В M1: `GET /api/v1/info` (полная схема ответа AC-17), `components.schemas.Error` (конверт + перечисление `code`), `components.responses` для `400/401/403/404/409/410/413/428/429/500`, у `GET /api/v1/info` явный `security: []` (маршрут без аутентификации; иначе `security-defined` из `recommended`), `servers` (`https://{host}:8443`, `http://127.0.0.1:8080`), `securitySchemes.bearer` (описан, применяется к маршрутам M2a), протокол WS v1 — расширение верхнего уровня `x-websocket` (op `subscribe|snapshot|event|resync`, коды закрытия `1008`), а не путь: путь `/api/v1/ws` появится в YAML вместе с маршрутом в M2a, иначе `openapi_routes_test` расходится с реестром. Это означает: AC-18 в M1 закрывается для маршрутов M1 и повторно проверяется в M2a.
 - `docs/api/redocly.yaml` — `extends: [recommended]`, `telemetry: off`; правила, конфликтующие с контрактом, отключаются явно с комментарием (а не `--skip-rule` в CI).
-- `tools/openapi/{package.json,package-lock.json}` — единственная dev-зависимость `@redocly/cli` с точной версией (§Dependencies); `node_modules/` в `.gitignore`.
+- `tools/openapi/{package.json,package-lock.json}` — единственная dev-зависимость `@redocly/cli` с точной версией `2.79.0` (§Dependencies); `node_modules/` в `.gitignore`.
 - **`openapi_routes_test`**: host-цель `v1_routes_dump` (линкует `api/router.cpp` + `api/v1/*_routes.cpp` с фейковыми портами) печатает JSON `[(method, path)]` зарегистрированных v1-маршрутов без `/compat/*`; `redocly bundle docs/api/openapi-v1.yaml --ext json` даёт JSON спецификации; `tools/openapi/openapi_routes_test.py` (stdlib) сравнивает множества. Нет входа (нет бинаря/JSON) → ненулевой код, не пропуск. Скрипт `tools/openapi/check.sh` запускает lint + bundle + сверку локально и в CI.
 
 ### 7. IConn, единственный писатель, EventBus, адаптер legacy WS (AC-14, AC-15, AC-16)
@@ -138,6 +138,8 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
   - `get_status.audio.xruns` (`capture`, `playback`) — HW-3/roadmap (T-13);
   - других изменений ответов legacy-маршрутов M1 не вносит; любое расхождение replay вне этого списка — дефект.
 - **Сборка для проверок.** С T-5 `auth` реально применяет охрану компиляции AC-13: при `OPENSTATION_ALLOW_ANON_LOOPBACK=OFF` legacy-запрос без токена получает `401` — так и задумано спецификацией (выпуск запрещён до M3). Поэтому **эмуляторная dev-сборка M1** = `-DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON`; release-проверка (`check_release_binary.py`, CI arm64) по-прежнему требует `ANON:0`.
+  - **Что именно ломается в default-сборке (`ANON=OFF`) до M3:** любой `/api/*` без токена → `401` (текущий лаунчер, веб-UI, спотер не шлют токен — они не работают); legacy `/ws` и статика веб-UI **не** проходят цепочку `auth` (как в M0: только host/origin) и остаются доступными — `/ws` отдаёт telemetry/log без токена, это прежнее поведение, а не новая дыра; ужесточение — M3. Это затрагивает приёмку на эмуляторе: лаунчер (спецификация лаунчера, L1–L3 «на текущем API») и любые ручные/скриптовые прогоны эмулятора обязаны использовать dev-сборку `ANON=ON`; все рецепты сборки эмуляторного демона (`m0_e2e.sh`, `progress.md`, README, deploy-скрипты) получают флаг явно (T-15, не «если описывает»).
+  - **Громкий маркер dev-сборки:** при `ANON=ON` демон пишет на старте `WARN anonymous loopback auth ENABLED (dev build, not for release)`; `--list-build-flags` показывает `ANON:1`.
 - **Изменения проверок M0 (явные дельты):**
   - `m0_e2e.sh` получает `--expect-anon 0|1` (по умолчанию 0 — прежнее поведение); проверки маркера (`:95-98`) ожидают `ANON:<значение>`; M1 запускает `--expect-anon 1`. Остальные 68 проверок не меняются;
   - `test_extract_routes.py`: таблица сравнивается с экстрактором по `a78d326` (`--rev`), а не по рабочему дереву (T-1);
@@ -225,14 +227,14 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
 **Dependency: npm `@redocly/cli`** — только CI (dev), одобрено владельцем при условии проверки (roadmap, «Решения от владельца» п. 2; prerequisite спецификации «Redocly CLI для `openapi-lint`»).
 
 - **Identity / роль:** `@redocly/cli` (npm registry, `github.com/Redocly/redocly-cli`, лицензия MIT). Линтер OpenAPI 3.0.3 для CI-шага `openapi-lint` (AC-18) и `bundle` в JSON для `openapi_routes_test`. В проекте нет JS-зависимостей и линтера OpenAPI; писать свой — дороже и хуже.
-- **Freshness (выполнено 2026-11-30, `npm view @redocly/cli version`):** latest stable **2.85.0** (опубликован 2026-11-30 09:49 UTC); предыдущие 2.84.0 (2026-11-26), 2.83.0 (2026-11-24). Пре-релизы — только `0.0.0-snapshot.*`, не используются. **Пин: точно `2.85.0`** (`"@redocly/cli": "2.85.0"` без `^`, `package-lock.json` с `integrity`). Агент реализации повторяет `npm view` в день правки; если к тому моменту вышла новая версия — не переключается молча, а сообщает (правило `dependencies.md`). Оговорка: версия моложе суток; у пакета есть SLSA provenance (`dist.attestations.provenance.predicateType = https://slsa.dev/provenance/v1`), integrity `sha512-vRor95wU…xEc/B4w==` фиксируется lockfile.
-- **Vulnerabilities (выполнено 2026-11-30):** `npm install --ignore-scripts` + `npm audit --json` во временном каталоге scratchpad для 2.85.0 и 2.84.0 — `info 0, low 0, moderate 0, high 0, critical 0` (база GitHub Advisory через npm). Пакет **без зависимостей** (`npm ls --all`: только сам пакет, бандл 15 МБ), без `postinstall`. CI-job повторяет `npm audit --audit-level=moderate`.
-- **API / CLI-поверхность (проверено на установленной 2.85.0 и `redocly lint --help`; README пакета):**
+- **Freshness (выполнено 2026-11-30, `npm view @redocly/cli time --json`):** latest stable — 2.85.0 (опубликован в день планирования, 2026-11-30), затем 2.84.0 (2026-11-26), 2.83.0 (2026-11-24), 2.82.0/2.81.0 (2026-11-19), 2.80.0 (2026-11-18). **Решение оркестратора: не пинить версию моложе ~14 дней.** Пин — **точно `2.79.0`** (опубликован 2026-11-16 08:18 UTC, ровно 14 суток на дату выбора; последний стабильный релиз не позже этого окна; 2.78.0 — 2026-11-12). `"@redocly/cli": "2.79.0"` без `^`, `package-lock.json` с `integrity` (`sha512-MbaH+fA0KqUoGPm82vc/MBhY9D097QK8vSQbZJGzHUcYl3evwnVL9c9hAe5J9C0BenlKTSDPe70YCRGZ/DLHlg==`). Пре-релизы — только `0.0.0-snapshot.*`, не используются. У релиза SLSA provenance (`https://slsa.dev/provenance/v1`). Агент реализации повторяет `npm view @redocly/cli@2.79.0 dist.integrity` и сверяет с lockfile; вопрос повышения версии — не его решение (правило `dependencies.md`: не менять молча).
+- **Vulnerabilities (выполнено 2026-11-30, scratchpad, не в репозитории):** `npm install --ignore-scripts --save-exact @redocly/cli@2.79.0` + `npm audit --json` — `info 0, low 0, moderate 0, high 0, critical 0` (advisories нет). Пакет **без зависимостей** (`npm ls --all`: только сам пакет), без `postinstall`. CI-job повторяет `npm audit --audit-level=moderate`.
+- **API / CLI-поверхность (проверено на установленной 2.79.0: `lint --format github-actions`, `bundle --ext json -o` отработали на пробном 3.0.3-документе; `engines` те же):**
   - `redocly lint [apis...] --config <redocly.yaml> --format github-actions` — код выхода ≠ 0 при ошибках правил; формат `github-actions` даёт аннотации в PR;
   - `redocly bundle <api> --ext json -o <file>` — для `openapi_routes_test`;
   - `redocly.yaml`: `extends: [recommended]`, секция `rules:` для точечного отключения с комментарием, `telemetry: off`; дополнительно переменная `REDOCLY_TELEMETRY=off` (проверено в коде пакета: `REDOCLY_TELEMETRY!=="off"`), `REDOCLY_SUPPRESS_UPDATE_NOTICE=true`;
   - `engines`: `node >=22.12.0 || >=20.19.0 <21`, `npm >=10` → в job используется `actions/setup-node@v4` с `node-version: "22"`;
-  - пробный прогон `redocly lint` на минимальном 3.0.3-документе прошёл (`validated`, код 0).
+  - пробный прогон 2.79.0: `lint` на минимальном документе сработал правилом `security-defined` (операция без `security`) — маршрут `GET /api/v1/info` без аутентификации описывается явным `security: []` (не отключением правила); `bundle --ext json` код 0.
 
 Других новых зависимостей план не вводит (C++ — только MbedTLS из `third_party`, Python — stdlib).
 
@@ -249,8 +251,11 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
 | Default-сборка (`ANON=OFF`) при деплое на станцию ломает лаунчер (`401`) | major (принято спецификацией) | Выпуск запрещён до M3; dev-сборка с `ANON=ON` в `m1_e2e.sh` и инструкции HW-M1; `--list-build-flags` показывает режим |
 | `NoTokenAuthenticator` отвергает неизвестного клиента, шлющего `Authorization` | minor | Инвентаризация: таких клиентов нет (§1); `m1_e2e.sh` проверяет, что лаунчер-маршруты работают |
 | Изменение порядка проверок (`404` раньше `413`, `OPTIONS` до тела) | minor | Перечислено в §9; тесты T-4; baseline не затронут |
-| Redocly 2.85.0 опубликован в день планирования (риск отзыва/цепочки поставок) | minor | SLSA provenance, lockfile с integrity, `--ignore-scripts`, пакет без зависимостей; повторная проверка в день правки |
+| Redocly 2.79.0 — минимальный возраст 14 суток по решению оркестратора (риск отзыва/цепочки поставок) | minor | SLSA provenance, lockfile с integrity, `--ignore-scripts`, пакет без зависимостей, `npm audit` = 0; сверка `dist.integrity` в T-10 |
 | Синтетический главный цикл не равен настоящему | minor | Честно записано; эмуляторные perf и `m1_e2e.sh` с 8 клиентами; на устройстве — HW-M1 |
+| Порядок `rate_limit_ip` vs серверная host/origin-проверка для запросов, отклонённых до цепочки (статика, `OPTIONS`, `501`) — в M2a лимит по IP не увидит такие отказы | minor | M1: лимитер — заглушка; при подключении лимитов в M2a решить, переносить ли серверную проверку внутрь цепочки (`on_headers`) |
+| Perf-регрессия обнаруживается только в T-14 после всей миграции | minor | Информативные `perf.py --compare` после T-8b и T-12b (не блокируют, ловят дрейф раньше) |
+| HW-M1: dev-сборка `ANON=ON` на реальной станции | minor | Только ручной push бинаря для проверок; в образы/OTA не попадает (release-проверка `ANON:0` в `build_*.ps1`/CI); WARN на старте и `ANON:1` в `--list-build-flags` |
 | Большой `main.cpp` (6189 строк) — конфликты между задачами | minor | Строго последовательные задачи на `main.cpp`; один агент за раз |
 
 ## Verification & Sources
@@ -270,10 +275,10 @@ M0 закрыт на эмуляторе (`docs/plans/m0-network-lockdown/progres
 
 **Testing strategy:** L0 (host-сборка тестов; NDK x86_64 SIM+ANON и arm64 release), L1 (`-Wall -Wextra`, `/finalize`, `redocly lint`, grep-правила CI), L2:
 - **unit (ctest, ASan/UBSan):** `router_dispatch_test`, `three_step_dispatch_test`, `default_deny_test`, `scope_predicates_test`, `v1_errors_test`, `info_routes_test`, `station_identity_test`, `mpsc_ring_test`, `event_bus_flood_test` (без санитайзеров, перехват `malloc`), `thread_priority_test`;
-- **unit (ctest, TSan, отдельная сборка `OPENSTATION_ENABLE_TSAN`):** `event_bus_test`, `ws_queue_test`, `mpsc_ring_test`;
+- **ctest, TSan (отдельная сборка `OPENSTATION_ENABLE_TSAN`):** `event_bus_test`, `ws_queue_test`, `mpsc_ring_test`, а также интеграционные `http_server_router_it`, `ws_legacy_adapter_it` и `ws_stalled_client_it` — последний в TSan-режиме только на корректность (без порогов p99, 20 с, 8 клиентов, 1 остановленный): единственный писатель и PCM-кольцо — именно та конкурентность, где нужен детектор гонок; пороги времени мерятся в сборке без санитайзеров;
 - **integration (host, реальные сокеты):** `http_server_router_it` (AC-10, AC-11), `legacy_chain_it` (AC-13, части M1), `ws_stalled_client_it` (AC-15), `ws_legacy_adapter_it` (AC-16), обновлённый `http_bind_test`;
 - **Python (CI):** `test_extract_routes` (`a78d326` + политика), `test_gen_route_table`, `test_ws_normalize`, `test_perf_compare`, `test_replay_multi_deltas`, `openapi_routes_test.py`;
-- **CI:** `openapi-lint` (Redocly), grep AC-9 (`req.path ==` в `main.cpp` = 0) и AC-16 (`broadcast_ws_text` вне адаптера = 0);
+- **CI:** `openapi-lint` (Redocly 2.79.0), grep AC-9 (`req.path ==` в `main.cpp` = 0) и AC-16 (`broadcast_ws_text` вне адаптера = 0);
 - **эмуляторный e2e (`m1_e2e.sh` + `m0_e2e.sh --expect-anon 1` + replay `--deltas m0 --deltas m1` + WS replay + `perf.py --compare`)** перед закрытием вехи и после задач, меняющих `main.cpp`.
 
 **HW-M1 чек-лист** (станция с root, dev-сборка `ANON=ON`; результаты — в `progress.md` и `hw-results.md` спецификации):
@@ -302,6 +307,8 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 �
 
 Каждая задача оставляет ветку зелёной: host ctest (кроме двух известных падений M0), Python-тесты, а для задач, меняющих демон, — NDK-сборка, replay `--deltas m0 --deltas m1` 0 расхождений и `m0_e2e.sh --expect-anon 1` зелёный.
 
+Информативные `perf.py --compare --runs 5` (не блокируют, результат в `progress.md`) — после T-8b и после T-12b; обязательный — T-14.
+
 **Запуски агента (один агент за раз, связанные задачи вместе):**
 
 | Запуск | Задачи | Почему вместе | Модель |
@@ -325,10 +332,22 @@ T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 �
 - ASSUMPTION: в M1 `spkiSha256 = ""` и `tls = "initializing"`; откат — убрать поле до M2a (дельта схемы).
 - ASSUMPTION: AC-22 (`id`) реализуется в M1 досрочно, т. к. нужен `/info`.
 - ASSUMPTION: legacy `/ws` при `ResyncNeeded` получает свежий снимок `telemetry` вместо `resync`.
+- ASSUMPTION: в сборке `ANON=OFF` legacy `/ws` и статика веб-UI остаются доступными без токена (только host/origin), как в M0 и в тексте AC-13; откат — требовать токен на `/ws` (поведение M3).
 - ASSUMPTION: в M1 `audit`-middleware в продакшне ничего не пишет (`NullAuditSink`); откат — подключить `audit_log` для отказов.
 
 ## Open Questions
 
-- [non-blocking] Решения владельца в M1 не требуются: Redocly одобрен (проверка выполнена, §Dependencies), остальное — технические решения выше. Если владелец захочет пин на версию старше суток (например, 2.84.0, тоже 0 advisories), это меняет одну строку `package.json`.
+- [non-blocking] Решения владельца в M1 не требуются: Redocly одобрен (пин `2.79.0`, проверка выполнена, §Dependencies), остальное — технические решения выше.
 - [non-blocking] Точное поведение `POST /api/plugins/<неизвестный подпуть>` — читается из кода в T-7 и фиксируется тестом.
 - [non-blocking] Наличие `AAudioStream_getXRunCount` в `libaaudio.so` Android 9 эмулятора/станции — если символа нет, `playback` = `null` (T-13, HW-M1).
+
+## Review (единый сводный ревьюер, 2026-11-30)
+
+Вердикт: PASS. Находки: BLOCK 1, MAJOR 2, MINOR 3 — все исправлены в плане.
+
+- BLOCK: порядок T-4 (WS → `501` → `OPTIONS` → статика → цепочка) отдавал статику/`OPTIONS`/`501` без host/origin-проверки — регресс M0 (DNS-rebinding). Исправлено: проверка для всех запросов сразу после заголовков (§3, §4), тест на каждую категорию ответов (T-4).
+- MAJOR: поведение default-сборки (`ANON=OFF`) для `/ws`/статики и последствия для эмуляторной приёмки лаунчера до M3 не были описаны явно; рецепты dev-сборки — «если описывает». Исправлено: §9, T-5 (WARN на старте, тест `/ws`/статики), T-15 (обязательный проход по рецептам), Assumptions.
+- MAJOR: TSan не покрывал интеграционные тесты единственного писателя (`ws_legacy_adapter_it`, `ws_stalled_client_it`, `http_server_router_it`). Исправлено: Testing strategy, T-4/T-12a/T-14.
+- MINOR: `GET /api/v1/info` требует явный `security: []` (проверено на Redocly); perf только в T-14 — добавлены информативные замеры после T-8b/T-12b; HW-M1 с `ANON=ON` на станции — риск и защита записаны. Redocly: пин `2.79.0` по решению оркестратора (§Dependencies).
+- Проверено без замечаний: покрытие AC-9…AC-19 (+AC-22 досрочно, с записью в Change log) задачами с тестами; нет TLS/токенов/сопряжения в M1; нет циклов в порядке T-1…T-15; release-защита `ANON:0` уже есть в `check_release_binary.py` (M0) и входит в DoD (arm64).
+
