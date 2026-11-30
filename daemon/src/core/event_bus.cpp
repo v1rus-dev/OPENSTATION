@@ -7,9 +7,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 
-#ifdef __linux__
-#include <sys/prctl.h>
-#endif
+#include "core/thread_priority.hpp"
 
 namespace openstation::core {
 
@@ -167,9 +165,7 @@ void EventBus::stop_dispatcher() {
 }
 
 void EventBus::dispatch_loop() {
-#ifdef __linux__
-    prctl(PR_SET_NAME, "os-bus", 0, 0, 0);
-#endif
+    apply_thread_role(ThreadRole::Bus);
     while (running_.load()) {
         struct pollfd pfd {efd_, POLLIN, 0};
         const int pr = ::poll(&pfd, 1, 1000);

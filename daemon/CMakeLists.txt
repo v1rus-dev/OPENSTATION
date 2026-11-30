@@ -131,7 +131,7 @@ if(ANDROID)
         src/web/plain_conn.cpp
         src/web/ws_queue.cpp
         src/web/ws_bus_adapter.cpp
-        src/core/event_bus.cpp
+        src/core/event_bus.cpp src/core/thread_priority.cpp
         src/api/router.cpp
         src/api/scope_predicates.cpp
         src/api/v1/errors.cpp
@@ -321,7 +321,7 @@ if(OPENSTATION_BUILD_TESTS)
 
         set(OPENSTATION_WS_SOURCES
             src/web/http_ws_server.cpp src/web/plain_conn.cpp src/web/ws_queue.cpp src/web/ws_bus_adapter.cpp
-            src/core/event_bus.cpp)
+            src/core/event_bus.cpp src/core/thread_priority.cpp)
         openstation_add_test(http_bind_test
             tests/http_bind_test.cpp
             ${OPENSTATION_WS_SOURCES}
@@ -382,18 +382,21 @@ if(OPENSTATION_BUILD_TESTS)
 
         # EventBus (T-11). event_bus_flood_test interposes malloc/pthread_mutex_lock: no sanitizers on it.
         openstation_add_test(mpsc_ring_test tests/mpsc_ring_test.cpp)
-        openstation_add_test(event_bus_test tests/event_bus_test.cpp src/core/event_bus.cpp)
+        openstation_add_test(event_bus_test tests/event_bus_test.cpp src/core/event_bus.cpp src/core/thread_priority.cpp)
         target_link_libraries(mpsc_ring_test PRIVATE Threads::Threads)
         target_link_libraries(event_bus_test PRIVATE Threads::Threads)
         if(NOT OPENSTATION_ENABLE_SANITIZERS AND NOT OPENSTATION_ENABLE_TSAN)
-            add_executable(event_bus_flood_test tests/event_bus_flood_test.cpp src/core/event_bus.cpp)
+            add_executable(event_bus_flood_test tests/event_bus_flood_test.cpp src/core/event_bus.cpp src/core/thread_priority.cpp)
             target_include_directories(event_bus_flood_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
             target_compile_options(event_bus_flood_test PRIVATE -UNDEBUG -O2 -Wall -Wextra)
             target_link_libraries(event_bus_flood_test PRIVATE Threads::Threads dl)
             add_test(NAME event_bus_flood_test COMMAND event_bus_flood_test)
         endif()
 
-        openstation_add_test(ws_queue_test tests/ws_queue_test.cpp src/web/ws_queue.cpp src/core/event_bus.cpp)
+        openstation_add_test(thread_priority_test tests/thread_priority_test.cpp src/core/thread_priority.cpp)
+        target_link_libraries(thread_priority_test PRIVATE Threads::Threads)
+
+        openstation_add_test(ws_queue_test tests/ws_queue_test.cpp src/web/ws_queue.cpp src/core/event_bus.cpp src/core/thread_priority.cpp)
         target_link_libraries(ws_queue_test PRIVATE Threads::Threads)
         foreach(t ws_legacy_adapter_it ws_stalled_client_it)
             openstation_add_test(${t} tests/${t}.cpp ${OPENSTATION_WS_SOURCES} ${OPENSTATION_API_SOURCES})

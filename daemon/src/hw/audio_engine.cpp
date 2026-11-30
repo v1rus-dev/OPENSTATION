@@ -1,4 +1,5 @@
 #include "hw/audio_engine.hpp"
+#include "core/thread_priority.hpp"
 #include "hw/alsa_card_discovery.hpp"
 #include "hw/loopback_channels.hpp"
 #include "hw/playback_gap_policy.hpp"
@@ -67,6 +68,7 @@ struct AAudioApi {
     aaudio_result_t (*stream_requestStop)(AAudioStream*) = nullptr;
     aaudio_result_t (*stream_read)(AAudioStream*, void*, int32_t, int64_t) = nullptr;
     aaudio_result_t (*stream_write)(AAudioStream*, const void*, int32_t, int64_t) = nullptr;
+    int32_t (*stream_getXRunCount)(AAudioStream*) = nullptr;  // optional (API 26+); absent -> playback xruns not reported
     int32_t (*stream_getSampleRate)(AAudioStream*) = nullptr;
     int32_t (*stream_getChannelCount)(AAudioStream*) = nullptr;
     aaudio_format_t (*stream_getFormat)(AAudioStream*) = nullptr;
@@ -107,6 +109,7 @@ struct AAudioApi {
             load_sym(stream_getFormat, "AAudioStream_getFormat");
         load_sym(builder_setInputPreset, "AAudioStreamBuilder_setInputPreset", false);
         load_sym(convertResultToText, "AAudio_convertResultToText", false);
+        load_sym(stream_getXRunCount, "AAudioStream_getXRunCount", false);
         return ok;
     }
 
@@ -1003,6 +1006,7 @@ bool AudioEngine::run_alsa_capture_session(int retry_after_seconds, int* out_err
         if (ioctl(fd, SNDRV_PCM_IOCTL_READI_FRAMES, &xfer) < 0) {
             if (errno == EINTR) continue;
             if (errno == EPIPE || errno == ESTRPIPE) {
+                capture_xruns_.fetch_add(1, std::memory_order_relaxed);
                 if (errno == ESTRPIPE) ioctl(fd, SNDRV_PCM_IOCTL_RESUME);
                 ioctl(fd, SNDRV_PCM_IOCTL_PREPARE);
                 ioctl(fd, SNDRV_PCM_IOCTL_START);
@@ -1030,6 +1034,7 @@ bool AudioEngine::run_alsa_capture_session(int retry_after_seconds, int* out_err
 }
 
 void AudioEngine::capture_loop() {
+    core::apply_thread_role(core::ThreadRole::AudioCapture);
     bool prefer_alsa_after_silence = false;
     int alsa_short_retries = 0;
     bool boot_race_hal_recovered = false;
@@ -1735,6 +1740,7 @@ bool AudioEngine::play_alsa_fallback(PlayChunk& chunk, bool& has_chunk, size_t& 
             }
             if (errno == EINTR) continue;
             if (errno == EPIPE || errno == ESTRPIPE) {
+                alsa_playback_xruns_.fetch_add(1, std::memory_order_relaxed);
                 if (errno == ESTRPIPE) ioctl(fd, SNDRV_PCM_IOCTL_RESUME);
                 ioctl(fd, SNDRV_PCM_IOCTL_PREPARE);
                 if (ioctl(fd, SNDRV_PCM_IOCTL_WRITEI_FRAMES, &xfer) == 0) {
@@ -1846,6 +1852,7 @@ bool AudioEngine::play_alsa_fallback(PlayChunk& chunk, bool& has_chunk, size_t& 
 }
 
 void AudioEngine::playback_loop() {
+    core::apply_thread_role(core::ThreadRole::AudioPlayback);
     // Keep the current chunk across AAudio reopen attempts so a route switch
     // (e.g. Speaker <-> HDMI Out) resumes seamlessly instead of truncating TTS.
     PlayChunk chunk;
@@ -1972,6 +1979,10 @@ void AudioEngine::playback_loop() {
                                               reference_sum, reference_samples, mono16k, playback_reference);
                 off += static_cast<size_t>(wr);
                 last_playback_end_ms_.store(steady_now_ms());
+                if (g_aa.stream_getXRunCount) {
+                    const int32_t xr = g_aa.stream_getXRunCount(out_s);  // per stream; folded into the total at close
+                    if (xr >= 0) aaudio_playback_xruns_live_.store(xr, std::memory_order_relaxed);
+                }
             }
             return running_.load() && playback_epoch_.load() == ep;
         };
@@ -2051,6 +2062,9 @@ void AudioEngine::playback_loop() {
             last_playback_end_ms_.store(steady_now_ms());
         }
         playing_active_.store(false);
+        aaudio_playback_xruns_closed_.fetch_add(
+            static_cast<uint64_t>(aaudio_playback_xruns_live_.exchange(0, std::memory_order_relaxed)),
+            std::memory_order_relaxed);
         g_aa.stream_requestStop(out_s);
         g_aa.stream_close(out_s);
 
@@ -2100,6 +2114,22 @@ std::vector<uint8_t> AudioEngine::export_recent_wav(int seconds) {
         memcpy(wav.data() + 44, samples.data(), data_bytes);
     }
     return wav;
+}
+
+json::Value AudioEngine::xruns_json() const {
+    using json::Value;
+    Value o = Value::make_obj();
+    o["capture"] = Value::make_int(static_cast<int64_t>(capture_xruns_.load(std::memory_order_relaxed)));
+    const uint64_t alsa = alsa_playback_xruns_.load(std::memory_order_relaxed);
+    // AAudio counts only through AAudioStream_getXRunCount; without the symbol and without ALSA playback the value is unknown.
+    if (!g_aa.stream_getXRunCount && alsa == 0) {
+        o["playback"] = Value::make_null();
+    } else {
+        const uint64_t aa = aaudio_playback_xruns_closed_.load(std::memory_order_relaxed) +
+                            static_cast<uint64_t>(aaudio_playback_xruns_live_.load(std::memory_order_relaxed));
+        o["playback"] = Value::make_int(static_cast<int64_t>(alsa + aa));
+    }
+    return o;
 }
 
 json::Value AudioEngine::get_status_json() {

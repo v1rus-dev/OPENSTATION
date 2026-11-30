@@ -76,6 +76,8 @@ public:
     static void run_cli_probe();
 
     json::Value get_status_json();
+    // {capture, playback}: xrun counters since start; playback is null when it cannot be counted (see impl).
+    json::Value xruns_json() const;
 
 private:
     struct PlayChunk {
@@ -129,6 +131,10 @@ private:
     std::atomic<int> active_channels_{0};
     std::atomic<int> active_sample_rate_{0};
     std::atomic<int> hal_recoveries_{0};
+    std::atomic<uint64_t> capture_xruns_{0};           // ALSA capture EPIPE/ESTRPIPE
+    std::atomic<uint64_t> alsa_playback_xruns_{0};     // ALSA playback EPIPE/ESTRPIPE
+    std::atomic<uint64_t> aaudio_playback_xruns_closed_{0};  // sum over closed AAudio output streams
+    std::atomic<int32_t> aaudio_playback_xruns_live_{0};     // current AAudio output stream
     std::string capture_backend_ = "initializing";
     std::string capture_error_;
     std::string capture_error_detail_;

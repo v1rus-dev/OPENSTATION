@@ -165,6 +165,20 @@ print(len(t) >= 3, sorted(t[0]) if t else None, "bus" in t[0]["data"] if t else 
 ' "$FORWARD" 2>&1 | tail -1)"
 eq "/ws: >= 3 telemetry messages in 3 s, {data,type}, data.bus present" "$WSOUT" "True ['data', 'type'] True"
 # ---------------------------------------------------------------- 4. audio thread priorities (T-13)
+echo "== 4. thread names / audio priorities / xruns (T-13)"
+DPID="$(sh_ pidof openstationd | awk '{print $1}')"
+TASKS="$(sh_ "for t in /proc/$DPID/task/*; do echo \$(cat \$t/comm) \$(cut -d' ' -f19 \$t/stat); done")"
+for name in os-audio-cap os-audio-play os-bus os-http; do
+    echo "$TASKS" | grep -q "^$name " && ok "thread $name present" || bad "thread $name present" "$(echo "$TASKS" | sort | uniq -c | head -20)"
+done
+# stat field 19 = nice. Audio threads get -16 when the daemon may raise priority (root on the emulator); bus/http stay 0.
+for name in os-audio-cap os-audio-play; do
+    eq "thread $name nice = -16" "$(echo "$TASKS" | awk -v n=$name '$1==n {print $2; exit}')" "-16"
+done
+for name in os-bus os-http; do
+    eq "thread $name nice = 0" "$(echo "$TASKS" | awk -v n=$name '$1==n {print $2; exit}')" "0"
+done
+eq "/api/status.audio.xruns = {capture, playback}" "$(api /api/status | jget '(sorted(d["audio"]["xruns"]), type(d["audio"]["xruns"]["capture"]).__name__)')" "(['capture', 'playback'], 'int')"
 
 # ---------------------------------------------------------------- last. contract replay (M0 + M1 deltas)
 if [ "$EXPECT_ANON" != "1" ]; then

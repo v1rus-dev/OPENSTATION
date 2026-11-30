@@ -4068,6 +4068,7 @@ fi
         Value eng_json = audio.get_status_json();
         au["mixer"] = mixer_json;
         au["engine"] = eng_json;
+        au["xruns"] = audio.xruns_json();
         {
             static std::once_flag diag_once;
             static std::string cached_dt_id;

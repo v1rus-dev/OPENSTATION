@@ -286,6 +286,7 @@
 
 ## T-13 — Приоритеты аудиопотоков, имена потоков, счётчики xrun
 - after: T-12b
+- status: done (R7)
 - files:
   - `daemon/src/core/thread_priority.{hpp,cpp}` (new), `daemon/tests/thread_priority_test.cpp` (new)
   - `daemon/src/hw/audio_engine.{hpp,cpp}`, `daemon/src/core/event_bus.cpp`, `daemon/src/web/http_ws_server.cpp` (роли потоков)

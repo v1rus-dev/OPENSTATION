@@ -4,6 +4,11 @@
       "path": "bus",
       "ac": "AC-14",
       "note": "T-12b: new EventBus counters {dropped, droppedLog} (critical/log ring overflows)."
+    },
+    {
+      "path": "audio.xruns",
+      "ac": "AC-14",
+      "note": "T-13: new {capture, playback} xrun counters (playback is null when AAudioStream_getXRunCount is unavailable and no ALSA playback ran)."
     }
   ]
 }

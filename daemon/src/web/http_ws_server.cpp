@@ -2,6 +2,7 @@
 #include "web/conn.hpp"
 #include "api/middleware/host_check.hpp"
 #include "api/v1/errors.hpp"
+#include "core/thread_priority.hpp"
 #include "utils/logger.hpp"
 #include "web_assets.hpp"
 
@@ -303,6 +304,7 @@ void HttpWsServer::stop() {
 }
 
 void HttpWsServer::accept_loop() {
+    core::apply_thread_role(core::ThreadRole::Http);
     while (running_.load()) {
         struct sockaddr_in ca {};
         socklen_t cl = sizeof(ca);
@@ -342,6 +344,7 @@ void HttpWsServer::accept_loop() {
 }
 
 void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
+    core::apply_thread_role(core::ThreadRole::Http);
     int cfd = slot->fd;
     struct Guard {
         HttpWsServer* srv;
