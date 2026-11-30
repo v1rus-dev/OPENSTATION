@@ -44,7 +44,7 @@
   - AND коммит baseline предшествует любой правке `launcher/` и первому замеру `next` (P4)
 - check: `test_contract_consistency.py` (каждый путь контракта есть в `legacy-routes.md`); замеры в `os28` не одновременно с perf/e2e M1
 
-## T-3 — Матрица паритета (AC-142)
+## T-3 — Матрица паритета (AC-142) [частично: ждёт daemon-contract.md из T-2]
 - after: T-2
 - files: `docs/plans/tv-launcher-rewrite/parity.md`, `tools/launcher_build/check_parity.py` + `tools/launcher_build/tests/test_check_parity.py` (new)
 - acceptance:
@@ -53,7 +53,7 @@
   - AND UDP-команды контракта имеют статус (например, `style_sync` — «убрана»)
 - check: `python3 tools/launcher_build/check_parity.py` = 0; готово до T-P3
 
-## T-P3 — Дизайн экранов L1 и утверждение владельцем (P3, OD-3)
+## T-P3 — Дизайн экранов L1 и утверждение владельцем (P3, OD-3) [подготовка сделана, утверждения нет]
 - after: T-3
 - files: `docs/design/tv-launcher-screens.md` (new, раздел «L1»); макеты — в Open Design (проект `openstation-paper-signal`, заказаны владельцем), экспорт кадров — `docs/design/mockups/l1/` (new)
 - acceptance:

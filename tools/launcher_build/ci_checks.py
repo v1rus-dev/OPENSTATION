@@ -6,10 +6,12 @@ from pathlib import Path
 # Запуск как `python3 tools/launcher_build/ci_checks.py` из корня репозитория.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.launcher_build import check_isolation
+from tools.launcher_build import check_isolation, check_parity
 
 CHECKS = [
     ("isolation", lambda: check_isolation.main([])),
+    # Без --require-contract, пока нет daemon-contract.md (T-2); после T-2 включить строгий режим.
+    ("parity", lambda: check_parity.main([])),
 ]
 
 

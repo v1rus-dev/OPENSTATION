@@ -10,7 +10,7 @@
 - [x] T-0 — Спайк сборочного стека (связка A/B), `stack-spike.md` — выбрана A (2026-11-30)
 - [ ] T-1 — Инструменты замеров и эмуляция демона
 - [ ] T-2 — Baseline старого лаунчера и контракт демона (AC-101) — Mi Box после IP (OD-4)
-- [ ] T-3 — Матрица паритета (AC-142)
+- [ ] T-3 — Матрица паритета (AC-142) — частично (2026-11-30): функции UX и UDP-команды готовы, `check_parity.py` зелёный; ключи конфигурации и сверка команд — после `daemon-contract.md` (T-2)
 - [x] T-4 — Каркас `launcher-next/`, заморозка `launcher/` (AC-102 часть, AC-141) (2026-11-30)
 - [ ] T-5 — Подпись, R8, `-Launcher legacy|next`, CI (AC-102, AC-141)
 - [ ] T-6 — Модули и границы (AC-103)
@@ -23,7 +23,7 @@
 
 ### P3 — дизайн L1
 - [x] Макеты L1 заказаны владельцем в Open Design (`openstation-paper-signal`), 2026-11-30
-- [ ] T-P3 — `docs/design/tv-launcher-screens.md` (L1) + ux-expert
+- [ ] T-P3 — `docs/design/tv-launcher-screens.md` (L1) + ux-expert — подготовка сделана (перечень экранов и кадры ТВ 01/05/07–11 Open Design); раскладка, ux-expert, экспорт кадров, утверждение — нет
 - [ ] Утверждение владельцем (дата, формулировка)
 
 ### L1 — оболочка
@@ -55,3 +55,4 @@
 
 - T-0 (2026-11-30): выбрана связка A — AGP 9.5.1, Gradle 9.9.1, KGP/compose-плагин 2.4.21 (явно; `buildEnvironment`: `2.2.10 -> 2.4.21`), `compileSdk { version = release(37) { minorApiLevel = 1 } }`. Все 5 критериев выполнены: сборка + unit + lintDebug зелёные на JDK 21/target 17, предупреждений Gradle/KGP/AGP нет (`--warning-mode all`), флаг подавления compileSdk 37.1 не нужен, чистая сборка 18 с (B — 24 с), release APK 713 268 Б (debug 10,3 МБ), release с R8 в временном AVD API 28 (порт 5584; `os28` не трогали): test tag найден, `FATAL`/`VerifyError` нет, `Log.d` вырезан. Для T-4/T-5: `-dontwarn androidx.window.extensions.**`/`sidecar.**` (R8 AGP 9), `lint disable ExpiredTargetSdkVersion` (targetSdk 28), ТВ-атрибуты манифеста (banner, touchscreen/leanback required=false). Подробности — `stack-spike.md`.
 - T-4 (2026-11-30): каркас без Compose (OD-2): `MainActivity` — платформенная `Activity`, а не `ComponentActivity` (androidx.activity не одобрен отдельно; в T-10 вместе с `activity-compose`). KGP 2.4.21 закреплён через `alias(libs.plugins.kotlin.android) apply false` в корневом `build.gradle.kts` (`buildEnvironment`: `2.2.10 -> 2.4.21`); compose-плагин объявлен в каталоге, не применён. Алиасы объявлены `exported=true` (AC-143). Release без R8 и неподписан до T-5. В `.gitignore` добавлено `!tools/launcher_build/` (`tools/*` игнорировался). Проверено в временном AVD API 28 (порт 5584, удалён): установка, `MainActivity` и `MarketActivity` стартуют, FATAL 0, versionCode 100.
+- T-3 (2026-11-30): `daemon-contract.md` (T-2/LR1) на момент запуска не существовал, поэтому `check_parity.py` без `--require-contract` печатает предупреждение и не падает; после T-2 включить `--require-contract` в `ci_checks.py` и добавить недостающие ключи в `parity.md`. Источник «убрана» — дословные имена из таблицы спецификации (21 строка).
