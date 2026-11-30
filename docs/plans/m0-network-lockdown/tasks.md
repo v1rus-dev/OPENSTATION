@@ -415,7 +415,7 @@
   - `launcher/.../` настройки «Станция»: переключатель «Отладка по сети (ADB)»
   - `launcher/.../` постоянный баннер при `security.adbTcpResidual=true`
   - `launcher/app/src/main/res/values/strings.xml`
-  - `launcher/src/test/.../SecurityNoticePolicyTest.kt`
+  - `launcher/app/src/test/.../SecurityNoticePolicyTest.kt`
 - acceptance:
   - GIVEN `upgradeNotice.pending=true` THEN лаунчер показывает диалог AC-8 с фокусом на «Понятно», без автозакрытия
   - AND пункт «О безопасности» показывает тот же текст

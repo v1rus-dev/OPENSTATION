@@ -8,4 +8,20 @@
     <string name="setup_skip_later">Настроить позже: Настройки → Ассистент</string>
     <string name="setup_skip_consequence">Без ключа ассистент не будет отвечать</string>
     <string name="setup_skip">Пропустить</string>
+    <string name="security_notice_title">Веб-пульт в сети отключён</string>
+    <string name="security_notice_text">Так никто в вашей сети не сможет управлять станцией без разрешения. Управление с телефона появится в приложении OpenStation. Ключ Gemini и пароли Home Assistant/MQTT лучше заменить: Настройки → Ассистент / Умный дом.</string>
+    <string name="security_notice_ok">Понятно</string>
+    <string name="security_about_label">О безопасности</string>
+    <string name="security_banner_residual_adb">Сетевая отладка ещё не отключена — перезагрузите станцию</string>
+    <string name="security_banner_reboot_hint">Перезагрузите станцию для применения настроек безопасности</string>
+    <string name="adb_toggle_label">Отладка по сети (ADB): %1$s</string>
+    <string name="adb_state_on">Вкл</string>
+    <string name="adb_state_off">Выкл</string>
+    <string name="adb_confirm_title">Отладка по сети (ADB)</string>
+    <string name="adb_confirm_enable_text">Включить отладку по сети? Пока она включена, любое устройство в вашей сети сможет подключиться к станции с полными правами.</string>
+    <string name="adb_confirm_disable_text">Отключить отладку по сети?</string>
+    <string name="adb_confirm_enable">Включить</string>
+    <string name="adb_confirm_disable">Отключить</string>
+    <string name="adb_confirm_cancel">Отмена</string>
+    <string name="adb_toggle_failed">Не удалось изменить отладку по сети</string>
 </resources>

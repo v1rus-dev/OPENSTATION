@@ -131,6 +131,7 @@ class MainActivity : Activity() {
     )
 
     private val handler = Handler(Looper.getMainLooper())
+    private val securityNotice by lazy { SecurityNoticeController(this, handler) }
     private val saverIdleRunnable = Runnable {
         if (::screensaverOverlay.isInitialized && !screensaverOverlay.isOpen) {
             if (appsDrawerOpen || homeCustomOpen || appContextOpen || appInfoOpen ||
@@ -1165,6 +1166,7 @@ class MainActivity : Activity() {
             elevation = dp(34).toFloat()
         }
         rootFrame.addView(weatherOverlay)
+        rootFrame.addView(securityNotice.createBanner())
 
         screensaverOverlay = SpatialScreensaverOverlay(this) {
             screensaverOverlay.close()
@@ -2135,6 +2137,32 @@ class MainActivity : Activity() {
         blindBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 0.85f)
         serviceRow.addView(blindBox)
         col.addView(serviceRow)
+
+        // Security row: "About security" text (AC-8) and the network-ADB switch (recovery path without a PC).
+        val securityRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(36)
+            ).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(2)
+            }
+        }
+        val (aboutBox, _) = makeServiceChip(getString(R.string.security_about_label), "#CBD5E1", R.drawable.ic_settings) {
+            securityNotice.showAbout()
+        }
+        aboutBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+            marginEnd = dp(6)
+        }
+        securityRow.addView(aboutBox)
+        val (adbBox, adbTv) = makeServiceChip("", "#E2E8F0", R.drawable.ic_hw_wifi) {
+            securityNotice.confirmToggleAdb()
+        }
+        securityNotice.bindAdbChip(adbTv)
+        adbBox.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.6f)
+        securityRow.addView(adbBox)
+        col.addView(securityRow)
 
         // System Settings Dock (5 unified monochrome spatial categories)
         col.addView(makeSectionTitle("Настройки Android TV", R.drawable.ic_settings))
@@ -3407,6 +3435,7 @@ class MainActivity : Activity() {
                             renderMusicSnapshot(YmPlayerSnapshot.fromJson(daemonMusic))
                         }
                         applyOtaUi(daemonOta)
+                        securityNotice.onStatus(root)
                         miscRepairHelper.handleDaemonState(miscRepairObj)
                         syncPills()
                         if (::eqWidgetController.isInitialized) {
