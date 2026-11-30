@@ -69,7 +69,7 @@
 - acceptance:
   - THE SYSTEM SHALL использовать пины из `stack-spike.md` (wrapper с `distributionSha256Sum`, AGP, KGP и compose-плагин явно, `compileSdk 37.1`, target 17); все версии — только в `launcher-next/gradle/libs.versions.toml`; `android.useAndroidX=true`; Compose ещё не подключается (T-10)
   - AND `applicationId com.openstation.launcher`, `minSdk 26`, `targetSdk 28`, `versionCode 100`
-  - AND манифест: `MainActivity` (минимальная `ComponentActivity` без Compose; HOME, DEFAULT, LAUNCHER, LEANBACK_LAUNCHER, `singleTask`, как в `launcher/`), `activity-alias` `.YandexMusicActivity`, `.MarketActivity`, `.RemoteSetupActivity` → `MainActivity`, `.StationAudioService` (без логики, не экспортирована); нет плеера, UDP-слушателя, `MediaSession`
+  - AND манифест: `MainActivity` (минимальная `ComponentActivity` без Compose; HOME, DEFAULT, LAUNCHER, LEANBACK_LAUNCHER, `singleTask`, как в `launcher/`), `activity-alias` `.YandexMusicActivity`, `.RemoteSetupActivity` → `MainActivity`, `.StationAudioService` (без логики, не экспортирована); нет плеера, UDP-слушателя, `MediaSession`
   - AND `check_isolation.py`: в `launcher-next/**/*.gradle.kts` нет `includeBuild`, `srcDir`/`project(` со ссылкой на `../launcher`; режим `--freeze <hash>` сверяет коммиты, затронувшие `launcher/` после заморозки, с журналом; тесты на фиктивном `git log`
   - AND хеш заморозки (HEAD до коммита T-4) записан в `progress.md`, раздел «Журнал заморозки»
   - AND `./gradlew buildEnvironment` показывает KGP из пинов; `next` ставится в `os28` (чистая установка) и открывает пустой экран-заглушку
@@ -129,7 +129,6 @@
 - files: `launcher-next/app/src/main/res/xml/network_security_config.xml`, `launcher-next/app/src/main/AndroidManifest.xml`, `launcher-next/app/src/main/java/.../app/{IntentRouter,BootReceiver,VoiceAssistActivity}.kt` (`VoiceAssistActivity` — минимальная), `launcher-next/player/src/main/java/com/openstation/launcher/player/AesCtrProxyServer.kt` (копия + случайный путь 128 бит), `launcher-next/player/src/test/.../AesCtrProxyServerTest.kt` (перенесён + новые случаи), `IntentRouterTest.kt`, `tools/launcher_build/check_manifest.py` + тест, `ci_checks.py`
 - acceptance:
   - THE SYSTEM SHALL разрешать cleartext только для `127.0.0.1` и `localhost`
-  - AND URL каталога маркета из `launcher/` `MarketRepository` проверен: только HTTP → в `progress.md` блокер AC-129 (L4b)
   - GIVEN объединённый манифест release WHEN `check_manifest.py` THEN экспортированы ровно `MainActivity`, три `activity-alias`, `VoiceAssistActivity`; `BootReceiver` не экспортирован и проверяет `intent.action`; debug-манифест: `CatalogActivity` (с T-10) — `exported=false`
   - AND `IntentRouter` выбирает экран только по имени компонента-алиаса; extras игнорируются (тест: `go_home`, произвольные extras → тот же экран); возврат домой — категория HOME
   - AND `AesCtrProxyServer`: путь — 128 бит `SecureRandom` (hex); другой путь → 404; адреса не логируются; перенесённые тесты зелёные
