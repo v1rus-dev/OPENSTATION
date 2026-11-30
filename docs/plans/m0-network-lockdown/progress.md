@@ -8,7 +8,7 @@
 
 - [x] T-1 — Инвентаризация маршрутов
 - [x] T-2 — Baseline контракта и производительности (со smoke ≥ 60 с)
-- [ ] T-2b — Spike режима каталога 0711 (+ владелец и режим каталога в эмуляторе)
+- [x] T-2b — Spike режима каталога 0711 (+ владелец и режим каталога в эмуляторе)
 - [ ] T-3 — Эталоны setup-JSON (до правок ассистента), sim-флаг и флаги сборки
 - [ ] T-4 — Удаление root-shell у LLM
 - [ ] T-4b — SSRF-guard для `fetch_url` и `http_request`
@@ -31,7 +31,19 @@
 - closed-hw: no (needs HW-4)
 
 ## Spike T-2b (результаты)
-<!-- pm install из pending_apks/ota_tmp при 0711; доступ shell-uid для deploy/rollback; владелец и режим /data/local/openstation в эмуляторе. -->
+**Итог: 0711/0600 не ломает `pm install` и root-доступ; эскалация не нужна.** Эмулятор AVD `os28`, демон из `a78d326` (чистый), `adb root`.
+
+- **До** (вход для теста M-2 в T-9): `stat -c '%u %a' /data/local/openstation` -> `0 777` (root:root, 0777). `config.json` `0 666`; почти все файлы в каталоге `0666`/`0644`, `oat` `0711`, `plugins` `0755`; `secrets.json`, `audit.log`, `clients`, `pending_apks/`, `ota_tmp/` в эмуляторе не существуют (созданы на время спайка, затем удалены).
+- **Применено**: каталог `0711`, `config.json`/`secrets.json`/`audit.log`/`clients` `0600`, `pending_apks/` и `ota_tmp/` `0700` (`stat`: `0 711`, `0 600` x4, `0 700` x2, владелец uid 0).
+- **`pm install`** (root-shell, как демон: `/system/bin/pm install -r -g -d <apk>`), APK = `firmware/OpenStationIME.apk` (пакет в эмуляторе не был установлен; после спайка удалён `pm uninstall`):
+  - `pending_apks/ime.apk` -> `Success`, rc=0;
+  - `ota_tmp/ime.apk` -> `Success`, rc=0 (это уже `-r`-переустановка).
+  - Причина, по которой каталог не мешает: `pm install` читает файл через fd процесса root-shell, режим каталога для root не важен.
+- **Демон при 0711**: перезапуск на чистом каталоге (config.json удалён) — стартует, создаёт `config.json`, отвечает, replay baseline 0 расхождений после прогрева.
+- **Находка для T-9**: сохранение конфига демоном (`POST /api/config`, `save_cfg`) пересоздаёт `config.json` с режимом `0666` (вручную выставленный `0600` -> `0666` после сохранения). Значит `fchmod(0600)` в `save_atomic` обязателен (как и предусмотрено планом), иначе 0600 не удержится.
+- **Доступ shell-uid** (`adb unroot`): каталог `0711` -> `ls` и `cat config.json` и `cat openstationd.ready` дают `Permission denied`; `stat` по прямому пути и запуск `openstationd` (0755) работают; `su -c` в эмуляторе недоступен (`su: invalid uid/gid '-c'`). При прежнем 0777 shell-uid всё читал. Следствие: любой сценарий деплоя под shell-uid перестанет читать `config.json`.
+- **`deploy.ps1` / `rollback.ps1`**: `su -c` не используется ни в одном из них (grep по `scripts/*.ps1`). Оба требуют `uid=0` до любых чтений (`deploy.ps1:699-711`, SSH-ветка `:720-724`; `rollback.ps1:192-193`); `Invoke-AdbSh` = `adb shell "echo <b64> | base64 -d | sh"` (транспорт adb от root через `adb root`/adbd, либо SSH Dropbear root). Эмпирически: `Invoke-AdbSh`-эквивалент на AVD при 0711 как root — `id` = uid=0, `cat config.json` читает, `ls`, запись в каталог и `adb push` APK в каталог работают. Требование «adbd от root» у скриптов уже есть, 0711 его не меняет.
+- **Восстановлено**: каталог `0 777`, `config.json` `0 666`, временные файлы/каталоги и `/data/local/tmp/ime.apk` удалены, IME удалён; демон работает (чистый конфиг с `wifiAdbEnabled=false`), replay 0 расхождений. Исходный конфиг лежит как `config.json.spike`.
 
 ## HW-4 чек-лист
 - [ ] ADB 5555 выключен после старта и после перезагрузки
@@ -54,3 +66,4 @@
 - T-1: `tools/` был в .gitignore (скачанные портативные инструменты) — добавлены исключения для `tools/__init__.py` и `tools/api_baseline/`, плюс `__pycache__/`.
 - T-2: baseline = демон x86_64 из `a78d326` (`git diff a78d326 -- daemon launcher scripts` пуст) в AVD `os28`, smoke: uptimeSec >= 60 проверяет `capture.py`. Предусловие baseline: `sim_mode` удалён, свежий дефолтный конфиг (старый -> `config.json.spike`), затем ТОЛЬКО `POST /api/config {"network":{"wifiAdbEnabled":false}}` — при дефолтном true WiFiADB-сторож в эмуляторе роняет adb (спайк); то же записано в `normalize.json.notes`. 15 маршрутов `baseline: yes` (14 + unknown 404), все стабильны, `unstable` пуст. Нормализация: uptime, ip, socTempC, ringPixels, RMS/agcGain/noiseFloor/lux, music.seq/updatedMs, lastWeather.*, resolved location, wifiAdb repair-счётчики, installedAt/lastRunAt, ota-поля из удалённого манифеста и localSha8. `get_apps` и `audio.mixer.cardId` НЕ маскируются — baseline привязан к AVD os28. Перф (AVD, не устройство): p95 /api/status 0.84-1.04 мс (мед. 0.907), VmRSS 11960-12224 КБ (мед. 12096), CPU% за 60 с: 0 WS 0.67-0.78 (мед. 0.75), 1 WS 0.90-1.08 (мед. 0.97). Полный 60 с CPU-прогон, сокращения не было. `/ws` и статика web-UI (`daemon/src/web/http_ws_server.cpp`) — не `/api/`-маршруты, в инвентаре не учтены. Добавлены `tools/api_baseline/perf.py` (в плане не перечислен).
 - T-2 (доработка, найдено в T-2b): replay после рестарта демона давал расхождения (apps — кэш лаунчера, громкость — состояние аудио эмулятора, lat/lon — геолокация по IP, lastWeather — появляется после первого запроса погоды). Добавлены маски и warm-up `GET /api/weather?silent=1` в capture/replay; baseline переснят, capture-vs-capture 0 расхождений.
+- T-2b: 0711 на каталоге и 0600 на файлах не ломают `pm install` из `pending_apks/`/`ota_tmp/` (root); сохранение конфига демоном сбрасывает режим `config.json` в 0666 — нужен `fchmod 0600` в `save_atomic` (T-9); исходный режим каталога в эмуляторе 0777 root:root.
