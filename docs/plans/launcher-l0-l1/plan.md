@@ -7,68 +7,87 @@ spec: docs/specs/2026-11-30-tv-launcher-rewrite.md
 related: [docs/specs/2026-11-30-platform-foundation-secure-api.md, docs/design/2026-11-30-tv-paper-signal-extraction.md, docs/research/2026-11-30-launcher-codebase-audit.md, docs/research/2026-11-30-launcher-stack-research.md]
 risk_areas: [build-toolchain, signing, process-split, focus-navigation, performance, local-ipc, feature-parity]
 complexity: 9
-review_verdict: pending   # панель multiexpert-review пропущена по решению владельца; после плана — один сводный ревьюер
+review_verdict: PASS   # панель multiexpert-review пропущена по решению владельца; находки сводного ревьюера (2026-11-30) учтены, покрытие AC L0/L1 и связки версий проверены планировщиком, см. § Review
 review_blockers: []
 ---
 
-# Plan: новый ТВ-лаунчер — фазы L0 (основание) и L1 (оболочка)
+# Plan: новый ТВ-лаунчер `launcher-next/` — фазы L0 (основание) и L1 (оболочка)
 
 ## Context & Decision
 
-Утверждённая спецификация `docs/specs/2026-11-30-tv-launcher-rewrite.md` (ревизия 3 + дополнение про «Голос станции», `status: approved`) задаёт фазы:
+Утверждённая спецификация `docs/specs/2026-11-30-tv-launcher-rewrite.md` (ревизия 3, правка после утверждения от 2026-11-30 — отдельный проект) задаёт фазы:
 
 - **L0 — основание:** AC-101…AC-106, AC-141…AC-143;
 - **L1 — оболочка:** AC-107…AC-113, AC-144, AC-145.
 
-Что строить, решено спецификацией; этот план описывает, как, в каком порядке и чем проверяется. AC здесь не пересказываются, задачи (`tasks.md`) ссылаются на них по номерам. Ветка `feature/openstation-platform`; ничего не пушится и не публикуется до `closed-hw` (спецификация, «Что значит готово»).
+**Решение владельца 2026-11-30.** Новый лаунчер пишется с нуля как отдельный Gradle-проект `launcher-next/` (Compose for TV, AGP 9) с тем же `applicationId` `com.openstation.launcher`, ролью HOME и `targetSdk 28`. Старый `launcher/` заморожен (AGP 8.2.2, wrapper Gradle 8.5, Kotlin 1.9.22) и меняется только критичными исправлениями; удаляется в L5, когда прошивка переключается на APK из `launcher-next/`. Не-визуальная логика копируется из `launcher/` по мере надобности с адаптацией; зависимостей между проектами нет. Задача прежней редакции «перевод legacy на AGP 9», риски R8 в `legacy` и инвариант «каждая задача держит `legacy` рабочей» сняты.
+
+Что строить, решено спецификацией; план описывает, как, в каком порядке и чем проверяется. AC не пересказываются, задачи (`tasks.md`) ссылаются на них по номерам. Ветка `feature/openstation-platform`; ничего не пушится и не публикуется до `closed-hw`.
 
 Prerequisites спецификации на сегодня:
 
 | # | Состояние | Влияние на план |
 |---|---|---|
-| P1 (release-keystore форка) | нет | T-6 делает подпись и проверку отпечатка; файл `launcher/signing/release-cert.sha256` создаётся, когда владелец передаст отпечаток. До этого блокируется только AC-140 (L5) и сборка прошивки `next` |
-| P2 (Mi Box 4 + adb) | устройство есть, доступ — **только с разрешения владельца** на каждый заход | шаги на устройстве в T-2 и T-19 помечены `[owner-confirm]`; без разрешения — эмулятор, результат помечается «неподтверждён», риск уходит в LH-1 |
-| P3 (дизайн экранов фазы) | для L1 нет | задача T-P3 (дизайн L1) + утверждение владельцем; **все UI-задачи L1 (T-12…T-18) стоят после него** |
-| P4 (baseline AC-101) | нет | T-1, T-2 — первые; правки `launcher/` до коммита baseline запрещены |
-| P5 (M0 T-11, T-12b в `launcher/`) | выполнено: `e094b91`, `c15ea17` | AC-141 можно начинать |
+| P1 (release-keystore форка) | нет | T-5 делает подпись и проверку отпечатка; `launcher-next/signing/release-cert.sha256` создаётся, когда владелец передаст отпечаток. До этого блокируется только AC-140 (L5) и сборка прошивки с `-Launcher next` |
+| P2 (Mi Box 4 + adb) | разрешено (OD-4), IP владелец сообщит позже | до получения IP — замеры в эмуляторе с пометкой «неподтверждён»; на приставке — только чек-лист ниже (без перепрошивки и без смены системных настроек) |
+| P3 (дизайн экранов фазы) | макеты L1 заказаны в Open Design, утверждения нет | T-P3 собирает `docs/design/tv-launcher-screens.md` (L1); **все UI-задачи L1 (T-11…T-17) стоят после утверждения владельцем** |
+| P4 (baseline AC-101) | нет | T-2 — до любой правки `launcher/` и до первого замера `next` (T-18) |
+| P5 (M0 T-11, T-12b в `launcher/`) | выполнено: `e094b91`, `c15ea17` | заморозку можно фиксировать (T-4) |
 | P6 (системная экранная клавиатура) | в эмуляторе штатная | в L0/L1 ввода текста нет; не блокирует |
 
 ## Technical Approach
 
-### 1. Исходная точка (инвентаризация, HEAD ветки)
+### 1. Исходная точка (HEAD ветки)
 
-- Один модуль `:app`, 54 файла Kotlin в `launcher/app/src/main` (аудит §0, §9: 29 087 LOC, 73 % визуал), 15 unit-тестов JUnit 4 в `app/src/test` (аудит §7). AndroidX выключен (`launcher/gradle.properties:2`), внешних зависимостей нет.
-- Сборка: AGP 8.2.2, Kotlin 1.9.22 (`launcher/build.gradle.kts:2-3`), wrapper Gradle 8.5 (`launcher/gradle/wrapper/gradle-wrapper.properties`, коммит `9a9b52e`), `compileSdk 34`, `minSdk 26`, `targetSdk 28`, `versionCode 56` (`launcher/app/build.gradle.kts:16-23`). Release без keystore молча подписывается debug-ключом (`app/build.gradle.kts`, блок `buildTypes.release`), R8 выключен.
-- CI: job `android-apps` (`.github/workflows/ci.yml:121-142`) — JDK 17, `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease`; та же job собирает `ime/`.
-- Демон: маршруты и политика — `docs/api/legacy-routes.md`, `docs/api/legacy-route-policy.json` (M1 T-1). Маршруты с `local_admin=true`: `post_config`, `post_misc_dismiss`, `post_misc_flash`, `post_system_dns`, `post_system_wifi_adb`, `post_ota_check`, `post_ota_install`, `post_apps_install_path`, `post_apps_uninstall` — вход `ConfirmDialogPolicy` (AC-145).
-- `tools/api_baseline/replay.py` — **клиент** сравнения ответов, а не сервер. Сервера-эмуляции демона для Mi Box (протокол замеров спецификации) нет — его делает T-1.
-- AVD `os28`: `tv_1080p`, 1920×1080, **density 240**, `google_apis/x86_64` API 28. У Mi Box 4 плотность другая (ожидается 320, проверяется в T-2) — отсюда решение D-3 (единица кадра).
-- SDK: платформы `android-34…37.0` есть, `android-37.1` нет; `cmdline-tools/latest/bin/apkanalyzer` есть; `pwsh` на хосте нет.
+- `launcher/`: один модуль `:app`, 54 файла Kotlin в `app/src/main` (аудит §0, §9: 29 087 LOC, 73 % визуал), 15 классов unit-тестов JUnit 4 (41 тест). AndroidX выключен, внешних зависимостей нет. AGP 8.2.2, Kotlin 1.9.22, wrapper 8.5, `compileSdk 34`, `minSdk 26`, `targetSdk 28`, `versionCode 56`. Release без keystore подписывается debug-ключом, с `OPENSTATION_KEYSTORE_*` — ключом форка (`launcher/app/build.gradle.kts`, `releaseOptional`). **Не меняется** (заморозка).
+- Прошивка: `scripts/build_firmware.ps1:161-178` собирает `launcher/` системным Gradle (`assembleRelease`) и кладёт `launcher/app/build/outputs/apk/release/app-release.apk` в `firmware/OpenStationLauncher.apk` (ключ `launcher` в `manifest.json`); `scripts/build_service_images.ps1` и OTA берут APK из `manifest.json`. `scripts/deploy.ps1:532` при сборке из исходников берёт debug-APK `launcher/`.
+- CI: job `android-apps` (`.github/workflows/ci.yml`, «Launcher & IME Gradle checks») — `launcher/` и `ime/`, JDK 17. Тот же файл сейчас правит M1 (job `openapi-lint`, TSan, T-14 — правка в рабочем дереве M1).
+- Демон: маршруты и политика — `docs/api/legacy-routes.md`, `docs/api/legacy-route-policy.json`; маршруты `local_admin=true` — вход `ConfirmDialogPolicy` (AC-145).
+- `tools/api_baseline/replay.py` — клиент сравнения ответов; сервера-эмуляции демона для Mi Box нет — его делает T-1.
+- AVD `os28`: `tv_1080p`, 1920×1080, density 240, `google_apis/x86_64` API 28 (`adb root` доступен). SDK: `android-34…37.0`, `android-37.1` нет; `apkanalyzer` есть; `pwsh` на хосте нет.
 
-### 2. Сборочный стек (T-4) — эмпирическая проверка требований артефактов
+### 2. Сборочный стек `launcher-next/` — спайк первой задачей (T-0)
 
-AAR-метаданные одобренных артефактов прочитаны (скачаны и разобраны 2026-11-30):
+Требования одобренных артефактов (AAR-метаданные, подтверждено 2026-11-30 и повторно ревьюером):
 
 | Артефакт | `minCompileSdk` | `minAndroidGradlePluginVersion` | minSdk |
 |---|---|---|---|
 | `androidx.compose.ui:ui-android:1.13.0` (BOM 2026.11.01) | 37, minor 1 | 9.1.0 | 24 |
 | `androidx.compose.foundation:foundation-android:1.13.0` | 37, minor 1 | 9.1.0 | 24 |
-| `io.coil-kt.coil3:coil-compose-android:3.6.3` | 37 | — | 23 |
 | `androidx.activity:activity-compose:1.13.0` | 36 | 8.9.1 | 23 |
 | `androidx.tv:tv-material:1.1.0` | 35 | 8.6.0 | 23 |
+| `io.coil-kt.coil3:coil-compose-android:3.6.3` (не в L0–L1) | 37 | — | 23 |
 
-Следствие: Compose из одобренного BOM **невозможен на AGP 8.x**; нужен AGP ≥ 9.1 и `compileSdk 37.1`. AGP 9.5 требует Gradle ≥ 9.6.0 (таблица `developer.android.com/build/releases/about-agp`). Поэтому обновление стека — отдельная задача T-4 с блоком зависимостей, выполняется **на текущем одномодульном коде до переноса в flavors**, чтобы ошибки инструментов не смешивались с ошибками переноса. AGP 9 включает встроенную поддержку Kotlin (плагин `org.jetbrains.kotlin.android` больше не применяется; блок `kotlinOptions` заменяется `kotlin { compilerOptions }`) — исполнитель проверяет это по release notes AGP 9.x перед правкой, а не по памяти.
+Ограничения инструментов (проверены по официальным страницам 2026-11-30):
 
-`android.useAndroidX=true` включается в T-4: код `legacy` не использует support-библиотеки (аудит §1: зависимостей нет), поэтому флаг на него не влияет; проверка — сборка и прежние тесты.
+- AGP → Gradle (developer.android.com/build/releases/about-agp): 9.5 → ≥ 9.6.0; 9.3 → ≥ 9.5.0. API 37.0 требует AGP ≥ 9.1.1; API 37.1 в таблице не упомянут, release notes AGP 9.5 заявляют максимум API 37.
+- KGP (kotlinlang.org, gradle-configure-project): 2.4.20–2.4.21 официально поддерживает Gradle 7.6.3–9.7.0 и AGP 8.5.2–9.3.1; более новые «можно, но возможны предупреждения». Связка AGP 9.5.1 + Gradle 9.9.1 — вне официального диапазона KGP 2.4.21.
+- AGP 9.5.1 по POM тянет KGP 2.2.10 → версия KGP задаётся явно. AGP 9: встроенный Kotlin (плагин `org.jetbrains.kotlin.android` не применяется, `kotlinOptions` → `kotlin { compilerOptions }`), newDsl по умолчанию, R8-умолчания строже. JDK 17.
 
-### 3. Варианты `legacy` / `next` (T-5) и сосуществование
+Поэтому финальная связка не фиксируется планом, а выбирается спайком T-0 в scratch-проекте вне репозитория:
 
-- Измерение flavor `ui`: `legacy`, `next`. Весь `app/src/main` переносится `git mv` в `app/src/legacy` **без изменения содержимого**; тесты — в `app/src/testLegacy`. В `app/src/main` остаётся только общее (на старте — ничего, кроме, при необходимости, `strings` имени приложения). `git diff -M --stat` показывает 100 % переименований.
-- `next` в T-5 — минимальная `MainActivity` (HOME/LAUNCHER/LEANBACK_LAUNCHER, как в legacy-манифесте аудит §2) + три `activity-alias` (`.YandexMusicActivity`, `.MarketActivity`, `.RemoteSetupActivity`) + заглушка `.StationAudioService` без логики (только имя компонента; логика — L3). До L3 в `next` нет плеера, UDP-слушателя 8086 и `MediaSession` (AC-141: в одном APK никогда двух).
-- **Инвариант каждой задачи (DoD-ветки):** `legacy` собирается (`assembleLegacyDebug`, `assembleLegacyRelease`), `testLegacyDebugUnitTest` зелёный, дымовой прогон `legacy` в AVD `os28` (запуск, главный, музыка, мастер) — после T-5, T-6 и T-7 обязательно, далее — при любой правке `app/build.gradle.kts` или `app/src/main`. Файлы `app/src/legacy/` задачами этого плана не меняются (исключение спецификации — только платформенные задачи M0).
-- Сборка по умолчанию до L5 — `legacy`: `scripts/build_firmware.ps1` переводится на `assembleLegacyRelease` (T-5), чтобы прошивка не получила `next`.
+| Связка | AGP | Gradle | KGP / compose-плагин | compileSdk | Статус |
+|---|---|---|---|---|---|
+| **A (основная)** | 9.5.1 (2026-11-05) | 9.9.1 (2026-11-10) | 2.4.21 явно | 37.1 | вне официального диапазона KGP |
+| **B (запасная)** | 9.3.1 (2026-07-23) | 9.5.0 (2026-04-28) | 2.4.21 явно | 37.1 | в официальном диапазоне KGP |
 
-### 4. Модули (T-7) и границы (AC-103)
+Состав спайка: BOM 2026.11.01 (`ui`, `foundation`, `runtime`, `animation`), `activity-compose` 1.13.0, один `@Composable` в `ComponentActivity`, один JVM unit-тест, сборки `debug` и `release` (R8 + `shrinkResources`, `-assumenosideeffects` для `Log.d`), `minSdk 26`, `targetSdk 28`. Спайк не коммитится; в репозиторий попадает только отчёт.
+
+**Критерий выбора.** Связка проходит, если: (1) `assembleDebug assembleRelease testDebugUnitTest lintDebug` без ошибок на JDK хоста (21) с target 17; (2) `buildEnvironment` показывает KGP 2.4.21 (не 2.2.10); (3) release-APK с R8 ставится в AVD `os28`, `@Composable` отрисован (`uiautomator dump` находит test tag), в logcat нет `FATAL`/`VerifyError`; (4) `compileSdk 37.1` принят без флагов подавления (`android.suppressUnsupportedCompileSdk` и т. п.) — иначе флаг и его причина записываются в отчёт как риск; (5) нет предупреждений KGP о несовместимой версии AGP/Gradle. **A** выбирается, если выполнены 1–5. Если у A только (5) или (4) не выполнены — выбирается **B**, если она проходит 1–5. Если не проходят обе — остановка и решение владельца (варианты: BOM 2026.09.00 с повторным спайком; A с принятым риском предупреждений KGP). Результат — `docs/plans/launcher-l0-l1/stack-spike.md` (версии, команды, вывод `buildEnvironment`, размеры APK, вердикт) и строка в `progress.md`; T-4 берёт версии оттуда.
+
+`android.useAndroidX=true` — только в `launcher-next/gradle.properties`. `platforms;android-37.1` ставится `sdkmanager` пользователем (без root) в `~/Android/Sdk`.
+
+### 3. Сосуществование `launcher/` и `launcher-next/` (T-4, T-5)
+
+- `launcher-next/` — самостоятельный проект: свой `settings.gradle.kts`, wrapper, `gradle/libs.versions.toml`; никаких `includeBuild`/`srcDir`/project-ссылок на `launcher/` (проверка `tools/launcher_build/check_isolation.py`).
+- **Заморозка `launcher/`.** Коммит заморозки — HEAD на момент T-4 (хеш в `progress.md`, раздел «Журнал заморозки»). Любая позже правка `launcher/` — критичное исправление или задача платформенной вехи; строка в журнале: хеш, причина, нужен ли перенос в `launcher-next/`. `check_isolation.py --freeze <hash>` сверяет коммиты, затронувшие `launcher/`, с журналом.
+- **Копирование логики.** Копии — в пакетах модулей (`com.openstation.launcher.daemon`, `.player`, `.app.<feature>`), чтобы dex `next` не содержал классов с FQN из `launcher/app/src/main` (`check_dex.py`, AC-141). В KDoc копии — исходный путь и хеш заморозки.
+- **`versionCode`** `next` начинается со 100 (AC-102); `versionName` — `2.0.0-l0` и т. д. Критичные исправления `launcher/` не поднимают `versionCode` выше 99.
+- **Выбор APK прошивкой (T-5).** `build_firmware.ps1` и `deploy.ps1` получают `-Launcher legacy|next`, по умолчанию `legacy` до L5. `legacy` — прежний путь без изменений. `next` — `launcher-next\gradlew.bat assembleRelease` (собственный wrapper, а не найденный системный Gradle: системный может быть ниже требуемого AGP 9), APK `launcher-next\app\build\outputs\apk\release\app-release.apk` → тот же `firmware\OpenStationLauncher.apk`. Проверка подписи: для `next` обязательна (AC-102); для `legacy` — печать подписанта и предупреждение о debug-ключе. `build_service_images.ps1` и OTA не меняются. Логика проверки подписи дублируется в `tools/launcher_build/verify_apk_signer.py` с тестами (`pwsh` на хосте нет).
+- **CI (T-5).** Новый job `launcher-next`: JDK 17, `sdkmanager "platforms;android-37.1"`, одноразовый keystore (`keytool -genkeypair` в шаге), `./gradlew assembleDebug assembleRelease testDebugUnitTest lint` (все модули) и один шаг `python3 tools/launcher_build/ci_checks.py`. Последующие задачи добавляют проверки в `ci_checks.py`, а **не** в `ci.yml` — так `ci.yml` правится одной задачей. Job `android-apps` (`launcher/`, `ime/`) не меняется.
+- **На устройстве** установлен один APK: `next` ставится поверх `legacy` того же ключа; обратно — только `adb uninstall`. В эмуляторе разработка ведётся на чистой установке `next`; `legacy` ставится только для baseline (T-2) и проверки обновления поверх (L5).
+
+### 4. Модули (T-6) и границы (AC-103)
 
 ```
 :app ──implementation──> :design, :daemon, :player-api
@@ -77,211 +96,248 @@ AAR-метаданные одобренных артефактов прочит�
 :design, :daemon, :player-api — без зависимостей на :app/:player
 ```
 
-`:design`, `:daemon`, `:player-api`, `:player` — Android-библиотеки (namespace `com.openstation.launcher.<module>`). Модули подключаются только к `next` (`nextImplementation`, `nextRuntimeOnly`), так `legacy`-dex не получает их классов. Проверка границ — скрипт `tools/launcher_build/check_modules.py` по выводу `:app:dependencies --configuration nextReleaseCompileClasspath` / `nextReleaseRuntimeClasspath` и `:player:dependencies`, плюс grep литералов `127.0.0.1`/`8080|8086|8087|8092` вне `launcher/daemon/src` (для `next`).
+Android-библиотеки, namespace `com.openstation.launcher.<module>`. Проверка — `check_modules.py` по `:app:dependencies --configuration releaseCompileClasspath` / `releaseRuntimeClasspath` и `:player:dependencies`; grep литералов `127.0.0.1|:8080|8086|8087|8092` по `launcher-next/` вне `launcher-next/daemon/src/main` пуст.
 
-### 5. `DaemonClient` и `StationStateSource` (T-8, AC-104)
+### 5. `DaemonClient` и `StationStateSource` (T-7, AC-104)
 
-- `:daemon`: `DaemonEndpoints` (хост, порты 8080/8086/8087/8092, таймауты — одно место), `DaemonClient` на `HttpURLConnection` (без OkHttp — спецификация), `suspend`-методы на `Dispatchers.IO`, результат `DaemonResult<T>` = `Ok` | `DaemonError.{NoConnection, Timeout, Http(code), Parse, Unauthorized401, ConfirmationRequired428, Forbidden403, ConfirmationBusy409, Cooldown429}`; разбор JSON — `org.json` фреймворка (без сериализации). `AuthHeaderProvider` — пустая реализация до M2a.
-- Методы — по `daemon-contract.md` (T-2), по одному типизированному методу на путь; модели — неизменяемые `data class`.
-- `StationStateSource`: `StateFlow<StationState>`; источник L0 — опрос `/api/status` с интервалами старого кода (выписываются в `daemon-contract.md`) + UDP-события 8086 от `UdpEventReceiver` (только `127.0.0.1`). Разбор датаграмм — чистая функция `UdpCommandParser.parse(bytes): UdpEvent?` (> 64 КБ, не-JSON, неизвестная команда → `null` + лог).
-- **Владелец порта 8086 в `next`** — служба станции (L3, AC-124). До L3 `next` 8086 не слушает (в одном APK не может быть двух слушателей, а `legacy` и `next` — разные APK, но на устройстве установлен только один). В L1 `StationStateSource` в `next` работает на опросе `/api/status`; подписка на UDP подключается в L3. Это укладывается в AC-104 («собирается из опроса и UDP»): код разбора UDP и его тесты — в L0, подключение слушателя — L3. Записано в Assumptions.
-- `LiveOrbState` (без стилей), `StationCapabilities`, `LocalNetworkAddress` копируются из `legacy` в `:daemon` (таблица «Перенос логики»).
-- Тесты — фейковый HTTP-сервер `com.sun.net.httpserver` (JDK, в unit-тестах доступен) на каждый метод, ошибки и таймауты; таблица разбора на каждую UDP-команду контракта.
+- `:daemon`: `DaemonEndpoints` (хост, порты 8080/8086/8087/8092, таймауты, лимит ответа — одно место), `DaemonClient` на `HttpURLConnection` (без OkHttp), `suspend`-методы на внедряемом `Dispatchers.IO`, результат `DaemonResult<T>` = `Ok` | `DaemonError.{NoConnection, Timeout, Http(code), Parse, Unauthorized401, ConfirmationRequired428, Forbidden403, ConfirmationBusy409, Cooldown429, TooLarge}`; разбор — `org.json` фреймворка.
+- **Жёсткие требования безопасности (находки ревью):** хост — только литерал `127.0.0.1` (не `localhost`, без DNS); `instanceFollowRedirects = false`, 3xx → `DaemonError.Http`; лимит размера ответа (по умолчанию 1 МБ, задаётся per-method для больших ответов) — чтение потока обрывается при превышении → `TooLarge`; `connectTimeout`/`readTimeout` на каждом запросе; тела запросов/ответов и значения заголовка авторизации не пишутся в лог (в лог — путь, код, длительность). `AuthHeaderProvider` — пустой до M2a.
+- `StationStateSource`: `StateFlow<StationState>`; источник L0–L1 — опрос `/api/status` с интервалами `legacy` (из `daemon-contract.md`), потеря связи → `Disconnected`, повтор каждые 5 с (AC-110). `UdpCommandParser.parse(bytes): UdpEvent?` (> 64 КБ, не-JSON, неизвестная команда → `null` + лог) — в L0 с табличными тестами; слушатель 8086 подключается в L3 (владелец порта — служба станции, AC-124).
+- Тесты — `com.sun.net.httpserver` (порт 0) на каждый метод, ошибки, таймауты, редирект, превышение лимита. **`org.json` в JVM-тестах — заглушка `android.jar`** (методы бросают `RuntimeException("Stub!")`, а `isReturnDefaultValues` делает их пустыми), поэтому тестам разбора нужна реальная реализация: `org.json:json:20260814` как `testImplementation` — новая зависимость, решение владельца **OD-5** (рекомендация — одобрить). Без одобрения — запасной вариант OD-5.
 
 ### 6. Интерфейс L1: состояние, единица кадра, фокус, диалоги
 
-- **Одна Activity** (`MainActivity`, `ComponentActivity` + `setContent`). Экраны — `@Composable`-функции от неизменяемого состояния; держатели состояния — обычные классы со `StateFlow`, создаются в `AppContainer` (ручное DI, `Application.onCreate` выбирает граф по имени процесса — AC-116 L2, в L1 только UI-граф). `androidx.lifecycle:lifecycle-viewmodel-compose` не добавляется (спецификация: «ViewModel-Compose — нет»).
-- **Единица кадра (D-3).** Все размеры прототипа — пиксели кадра 1920×1080 (`extraction` §0). `:design` вводит `FrameUnit`: `1 fpx = (ширина окна в dp) / 1920` и расширения `Int.fpx: Dp`, `Int.fsp: TextUnit` (с учётом `fontScale = 1` для ТВ). Так эмулятор (density 240) и Mi Box (ожидается 320) рисуют одинаковый кадр, а `:app` не содержит числовых `sp` (AC-107 grep).
-- **Фокус (AC-109).** Собственный модификатор `Modifier.tvFocusable(...)` в `:design`: обводка 3 fpx `#F1EEE8` с отступом 5 fpx рисуется в `drawWithContent` за пределами элемента, масштаб 1,04 через `graphicsLayer` (без изменения раскладки), 200 мс `CubicBezierEasing(.23f, 1f, .32f, 1f)`, `zIndex` фокусного элемента. Длинное OK — по таймеру 460 мс от `KeyDown` (не по отпусканию), `repeatCount > 0` игнорируется; логика — чистый класс `LongPressDetector(clock)` с unit-тестами. Восстановление фокуса — `FocusRequester` + сохранённый ключ элемента в записи стека.
-- **tv-material** используется только если его `Surface` (`ClickableSurfaceDefaults`, `glow = Glow.None`, `tonalElevation = 0`) выдерживает индикатор §AC-109 точно; иначе компоненты строятся на `foundation`, и зависимость не добавляется (решение — спайк в начале T-13, фиксируется в `progress.md`). API проверен по исходникам 1.1.0: `Surface(onClick, modifier, onLongClick, …, scale, border, glow, …)`, `Glow.None`, `SurfaceGlow` рисует тень на API 28 — поэтому `Glow.None` обязателен (AC-108).
-- **Стек экранов** — `ScreenStack` (чистый Kotlin): `push`, `pop`, `home`, `openByAlias(componentName)`, верхний слой (`Dialog` → `Menu` → `Screen`), сохранённый ключ фокуса. Back/Home — в `MainActivity` (`BackHandler` из activity-compose 1.13.0 — не deprecated; Home — `onNewIntent` с категорией HOME). Переходы — кроссфейд 150 мс; диалоги/меню — 150 мс (alpha + scale 0,96→1); при `ANIMATOR_DURATION_SCALE == 0` анимации отключаются (AC-113).
-- **Диалоги (AC-145)** — один компонент `ConfirmDialog` в `:design`, два вида: обычный и с удержанием (`HoldToConfirm`: прогресс 1,5 с, отпускание сбрасывает, автоповтор не считается). Тайм-аут 30 с = отмена. `ConfirmDialogPolicy` (в `:app` next) — таблица `route_id → DialogSpec(title, bodyParams, kind)` для 9 маршрутов `local_admin`; `ConfirmDialogPolicyTest` сверяет множество ключей с `docs/api/legacy-route-policy.json` (тест читает файл репозитория по относительному пути от `rootDir`, путь передаётся системным свойством из Gradle). Это закрывает и платформенный AC-48 в части лаунчера (спецификация, «Изменения платформенной спецификации»); показ диалога на реальном маршруте в L1 — только `apps/uninstall` (AC-111); остальные — в L4a.
-- **Главный экран (AC-110)** — колонка рядов из `HomeRowModel` (фиксированная, без вложенных ленивых списков; ряд «Приложения» — `LazyRow` с `key`/`contentType`). Часы — `ClockState` с тиком раз в минуту, текст читается в фазе отрисовки (`drawWithCache`/`Modifier.layout` + `remember`ed `TextMeasurer`), без перекомпоновки экрана.
-- **Источник «Сейчас играет» в L1.** Плеер `next` появится только в L2. В L1 карточка получает данные через порт `NowPlayingSource`; реализация L1 — пустая («Ничего не играет»), действие «Моя волна» и кнопки управления вызывают порт `PlayerCommands`, реализация L1 — no-op с записью в лог. Состояния карточки с треком проверяются в каталоге на фейковых данных; живые данные — L2 (AC-114/115). Записано в Assumptions.
-- **Приложения (AC-111)** — `AppsRepository` (`PackageManager` на `Dispatchers.Default`, иконки → `ImageBitmap` нужного размера, LRU-кэш), `StationAppsPolicy` (копия из `legacy`), `BroadcastReceiver` на `PACKAGE_ADDED/REMOVED/CHANGED`, `POST /api/apps/cache` через `DaemonClient`, закреплённые/порядок/скрытые — `SettingsStore`.
-- **Заставка (AC-112)** — `ScreensaverIdlePolicy` (копия + новые значения), `WallpaperCatalog` (встроенные + `getExternalFilesDir("wallpapers")`, проверки до декодирования: число ≤ 200, размер ≤ 20 МБ, `inJustDecodeBounds` ≤ 8192, `canonicalPath` внутри каталога, symlink — отказ), `WallpaperDecoder` (вне главного потока, `inSampleSize` до ≤ 1920×1080, не более 2 bitmap в памяти). Обои — `Image` с `ContentScale.Crop`; Coil для локальных файлов заставки не нужен (свой декодер даёт контроль лимитов); Coil подключается там, где он нужен по спецификации (обложки L2, маркет L4b) — в L1 **не добавляется** (D-6).
+- **Одна Activity** (`MainActivity`, `ComponentActivity` + `setContent`). Экраны — `@Composable` от неизменяемого состояния; держатели — обычные классы со `StateFlow` в `AppContainer` (ручное DI). ViewModel-Compose не добавляется.
+- **Единица кадра (D-3).** `FrameUnit` в `:design`: `1 fpx = ширина окна в dp / 1920`; `Int.fpx: Dp`, `Int.fsp: TextUnit`. Эмулятор (density 240) и Mi Box (ожидается 320) рисуют один кадр; в `:app` нет числовых `sp`.
+- **Фокус (AC-109).** `Modifier.tvFocusable(...)` в `:design`: обводка 3 fpx `#F1EEE8` с отступом 5 fpx (`drawWithContent`), масштаб 1,04 через `graphicsLayer`, 200 мс `CubicBezierEasing(.23f, 1f, .32f, 1f)`, `zIndex`. Длинное OK — `LongPressDetector(clock)` (460 мс от `KeyDown`, `repeatCount > 0` игнорируется). Восстановление фокуса — `FocusRequester` + ключ элемента в записи стека.
+- **tv-material** — только если `Surface` с `Glow.None`, `tonalElevation = 0` точно даёт индикатор AC-109 (спайк в начале T-12); иначе компоненты на `foundation`, зависимость не добавляется.
+- **Стек экранов** — `ScreenStack` (чистый Kotlin): `push`, `pop`, `home`, `openByAlias`, слои `Dialog → Menu → Screen`, ключ фокуса. Back — `BackHandler` (activity-compose 1.13.0); Home — `onNewIntent` с категорией HOME. Переходы 150 мс; при `ANIMATOR_DURATION_SCALE == 0` анимации выключены (AC-113).
+- **Диалоги (AC-145)** — `ConfirmDialog` в `:design` (обычный и `HoldToConfirm` 1,5 с); тайм-аут 30 с = отмена. `ConfirmDialogPolicy` (`:app`) — `route_id → DialogSpec` для маршрутов `local_admin`; `ConfirmDialogPolicyTest` сверяет множество ключей с `docs/api/legacy-route-policy.json` (путь передаётся системным свойством из Gradle: `rootDir/../docs/api/...` — чтение файла репозитория, не зависимость между проектами).
+- **Главный экран (AC-110)** — колонка рядов из `HomeRowModel`; ряд «Приложения» — `LazyRow` с `key`/`contentType`. Часы — `ClockState` (тик раз в минуту), текст читается в фазе отрисовки. **Метрика рекомпозиций** (заменяет прежнюю формулировку «счётчик не растёт»): в debug-сборке `RecompositionProbe(tag)` (debug-only, `SideEffect` + счётчик) на корне `HomeScreen`, каждом ряду, каждой плитке ряда «Приложения» и тексте часов; запись каталога `home-clock-fast` с фейковыми часами (тик 2 с) пишет счётчики в logcat (тег `RecompProbe`) после каждого тика; `tools/launcher_nav/recomp_check.py` за 10 тиков требует: прирост рекомпозиций корня и всех рядов = 0, текста часов — 0 (смена — в отрисовке), число отрисовок часов 10 ± 1; при переходе фокуса по 6 плиткам (5 нажатий →) — прирост ≤ 2 плиток на нажатие (уходящая и получающая фокус), корень и прочие ряды — 0. В release `RecompositionProbe` — no-op (`src/release/`).
+- **Источник «Сейчас играет» в L1** — порт `NowPlayingSource` (реализация L1 пустая → «Ничего не играет»), действия — `PlayerCommands` (no-op с логом). Живые данные — L2.
+- **Приложения (AC-111)** — `AppsRepository` (`PackageManager` на `Dispatchers.Default`, иконки → `ImageBitmap` размера плитки, LRU), `StationAppsPolicy` (копия), `PACKAGE_ADDED/REMOVED/CHANGED`, `POST /api/apps/cache` через `DaemonClient`, закреплённые/порядок/скрытые — `SettingsStore`.
+- **Заставка (AC-112)** — `ScreensaverIdlePolicy` (копия + новые значения), `WallpaperCatalog`/`WallpaperValidator`/`WallpaperDecoder` (лимиты до декодирования, ≤ 2 bitmap); Coil в L1 не подключается (D-6).
 
-### 7. Каталог экранов (T-11, AC-106) и скриншоты
+### 7. Каталог экранов (T-10, AC-106) и скриншоты
 
-- `CatalogActivity` в source set `nextDebug` (`app/src/nextDebug/`), запускается `adb shell am start -n com.openstation.launcher/.catalog.CatalogActivity --es entry <id>`; каждая запись — компонент или экран в фиксированном состоянии на фейковых данных; `testTag` записи = id; `testTagsAsResourceId = true`.
-- `tools/launcher_nav/shots.py`: перечисляет записи (`--list` из `adb shell am start ... --ez list true` пишет список в logcat или файл в `files/`), снимает `adb exec-out screencap -p` каждой записи в `docs/plans/tv-launcher-rewrite/shots/<phase>/<id>.png`. Проверка «каталога нет в release» — `apkanalyzer dex packages` по `nextRelease` (скрипт `tools/launcher_build/check_dex.py`, он же проверяет AC-141 «нет классов `legacy` в `next`»).
+- `CatalogActivity` в `launcher-next/app/src/debug/` с **`android:exported="false"`** (находка ревью). `shots.py` запускает её через `adb root` + `am start -n com.openstation.launcher/.catalog.CatalogActivity --es entry <id>` (uid 0 проходит проверку экспорта; `adb root` доступен в образе `google_apis` AVD `os28`). Первый шаг T-10 — проверка этого способа; если не работает — `adb shell run-as com.openstation.launcher am start ...` (от uid приложения), результат в `progress.md`. На Mi Box каталог не запускается (там нет root и это не нужно: AC-106 — эмулятор).
+- Каждая запись — компонент или экран в фиксированном состоянии на фейковых данных; `testTag` = id; `testTagsAsResourceId = true`. Список записей `shots.py` получает из `CatalogEntries` (debug-ресурс `catalog_entries.txt`, генерируется задачей Gradle, читается `aapt2 dump`/`unzip -p`) — без экспортируемых точек входа.
+- Скриншоты — `docs/plans/tv-launcher-rewrite/shots/<phase>/<id>.png`. «Каталога нет в release» и «нет FQN из `launcher/`» — `check_dex.py` по release-APK.
 
-### 8. Замеры (T-1, T-2, T-19)
+### 8. Замеры (T-1, T-2, T-18)
 
-`tools/launcher_perf/` (Python stdlib + `adb`): `measure.py` (кадры по `gfxinfo framestats` с вычиткой каждую секунду и удалением повторов, холодный старт `am start -W`, PSS `dumpsys meminfo`, простой по `/proc/<pid>/stat`, underrun `dumpsys media.audio_flinger`), `nav_scenario.py` (60 нажатий, 400 мс), `daemon_stub.py` (HTTP-сервер на хосте по записанным ответам `daemon/tests/contract/baseline/` + отправка UDP-событий по сценарию), `compare.py` («не хуже» = ≤ 110 % медианы baseline; пороги AC-144). Чистые функции разбора — с unit-тестами на сохранённых образцах вывода `dumpsys`.
+`tools/launcher_perf/` (Python stdlib + `adb`): `measure.py` (кадры по `gfxinfo framestats`, холодный старт, PSS, простой, underrun), `nav_scenario.py` (60 нажатий, 400 мс, без `KEYCODE_HOME` — на Mi Box не вызывает выбор HOME), `daemon_stub.py` (HTTP на `127.0.0.1` хоста по записанным ответам `daemon/tests/contract/baseline/` + UDP-события), `compare.py` (≤ 110 % медианы; пороги AC-144). Разбор `dumpsys` — чистые функции с тестами на образцах.
 
 ## Affected Modules & Files
 
 | Путь | Изменение | Задача |
 |---|---|---|
-| `tools/launcher_perf/{measure,nav_scenario,daemon_stub,compare}.py`, `tools/launcher_perf/tests/` | New | T-1 |
-| `docs/plans/tv-launcher-rewrite/{baseline,daemon-contract,parity}.md` | New | T-2, T-3 |
+| `docs/plans/launcher-l0-l1/stack-spike.md` | New | T-0 |
+| `tools/launcher_perf/**` | New | T-1 |
+| `docs/plans/tv-launcher-rewrite/{baseline,daemon-contract,parity}.md`, `baseline-raw/` | New | T-2, T-3 |
 | `docs/design/tv-launcher-screens.md` (раздел L1) | New | T-P3 |
-| `launcher/gradle/wrapper/gradle-wrapper.properties`, `launcher/gradle/libs.versions.toml`, `launcher/build.gradle.kts`, `launcher/settings.gradle.kts`, `launcher/gradle.properties` | Modified / New | T-4, T-7 |
-| `launcher/app/build.gradle.kts` | Modified | T-4…T-7, T-11 |
-| `launcher/app/src/main/**` → `launcher/app/src/legacy/**`, `app/src/test/**` → `app/src/testLegacy/**` | Moved (без изменений) | T-5 |
-| `launcher/app/src/next/**`, `launcher/app/src/testNext/**`, `launcher/app/src/nextDebug/**` | New | T-5, T-9…T-18 |
-| `launcher/app/proguard-rules.pro`, `launcher/signing/release-cert.sha256` (после P1), `launcher/signing/README.md` | New | T-6 |
-| `scripts/build_firmware.ps1` | Modified | T-5 (вариант), T-6 (проверка подписи) |
-| `.github/workflows/ci.yml` (job `android-apps`) | Modified | T-6 (и дополняется в T-7, T-10, T-12) |
-| `launcher/{design,daemon,player-api,player}/**` | New | T-7, T-8, T-10, T-12…T-14 |
-| `tools/launcher_build/{check_modules,check_dex,check_manifest,check_ui_rules}.py` + тесты | New | T-5…T-7, T-10, T-12 |
-| `tools/launcher_nav/{shots,walk}.py` | New | T-11, T-13 |
-| `launcher/app/src/next/assets/licenses/`, `launcher/design/src/main/res/font/` | New | T-12 |
+| `launcher-next/{settings.gradle.kts,build.gradle.kts,gradle.properties,gradlew,gradlew.bat,gradle/**}` | New | T-4 |
+| `launcher-next/app/**` (`src/main`, `src/test`, `src/debug`, `src/release`) | New | T-4…T-17 |
+| `launcher-next/{design,daemon,player-api,player}/**` | New | T-6, T-7, T-9, T-11…T-13 |
+| `launcher-next/app/proguard-rules.pro`, `launcher-next/signing/{README.md,release-cert.sha256}` (отпечаток — после P1) | New | T-5 |
+| `scripts/build_firmware.ps1`, `scripts/deploy.ps1` | Modified (`-Launcher`, подпись) | T-5 |
+| `.github/workflows/ci.yml` | Modified (новый job `launcher-next`, один раз) | T-5 |
+| `tools/launcher_build/{ci_checks,check_isolation,check_dex,check_modules,check_manifest,check_ui_rules,check_parity,verify_apk_signer}.py` + `tests/` | New | T-3…T-11, T-17 |
+| `tools/launcher_nav/{shots,walk,recomp_check}.py`, `routes.json` | New | T-10, T-12, T-14 |
+| `launcher/` | **не меняется** (заморожен; исключения — журнал заморозки) | — |
 
 ## Decisions Made
 
 | # | Решение | Почему | Отвергнуто |
 |---|---|---|---|
-| D-1 | Стек: AGP 9.5.1, Gradle 9.9.1, Kotlin 2.4.21, `compileSdk 37.1`, отдельная задача T-4 до flavors | Compose 1.13 требует AGP ≥ 9.1 и compileSdk 37.1 (AAR-метаданные); отдельная задача изолирует ошибки инструментов | AGP 8.13 (несовместим с одобренным BOM); обновление вместе с переносом в flavors |
-| D-2 | Пины не моложе ~14 дней; исключение — `compose-bom 2026.11.01` (11 дней) с датой-воротами | правило свежести владельца; BOM одобрен спецификацией, а предыдущий стабильный 2026.09.00 устаревает на минор | AGP 9.5.3 и Gradle 9.9.3 (5 и 3 дня) |
-| D-3 | Единица кадра `fpx` = ширина окна / 1920 в `:design` | плотности эмулятора (240) и Mi Box (≈320) разные, а дизайн задан в пикселях кадра | прямые dp (кадр «плыл» бы между устройствами) |
-| D-4 | Индикатор фокуса — собственный модификатор; tv-material только при точном совпадении | AC-109 задаёт обводку снаружи, масштаб, кривую; `SurfaceGlow` рисует тень на API 28 (AC-108) | tv-material по умолчанию |
-| D-5 | UDP-слушатель 8086 в `next` не запускается до L3; разбор и тесты — в L0 | владелец порта — служба станции (AC-124, L3); экраны L1 обходятся опросом `/api/status` | слушатель в `MainActivity` (пришлось бы переносить) |
-| D-6 | Coil в L1 не подключается | в L1 нет сетевых изображений; обои — свой декодер с лимитами AC-112 | Coil для обоев (лимиты до декодирования всё равно свои) |
-| D-7 | Инструментальные UI-тесты не пишутся (спецификация, Testing); UI проверяется unit-тестами держателей состояния, каталогом, `walk.py` и скриншотами | прямое требование спецификации; Robolectric — новая неодобренная зависимость | Compose UI-тесты (`ui-test-junit4`) |
-| D-8 | `ConfirmDialogPolicyTest` сверяет ключи с `legacy-route-policy.json` | один источник списка `local_admin` с платформой; расхождение ловится тестом | ручной список |
-| D-9 | Замеры на Mi Box — только по явному разрешению владельца на каждый заход | условие владельца; иначе эмулятор + пометка «неподтверждён» | автоматическое подключение |
+| D-1 | Связка инструментов выбирается спайком T-0: A (AGP 9.5.1/Gradle 9.9.1/KGP 2.4.21) или B (AGP 9.3.1/Gradle 9.5.0/KGP 2.4.21), `compileSdk 37.1`, JDK 17 | Compose 1.13 требует AGP ≥ 9.1 и compileSdk 37.1; A вне официального диапазона KGP, B внутри; решает эмпирический прогон | фиксация A без проверки; AGP 8.x (несовместим с BOM) |
+| D-2 | Пины не моложе 14 дней; `compose-bom 2026.11.01` подключается в репозиторий не раньше 2026-12-03 (OD-2) | правило свежести владельца | AGP 9.5.3, Gradle 9.9.3 (моложе порога) |
+| D-3 | Единица кадра `fpx` = ширина окна / 1920 | плотности эмулятора и Mi Box разные, дизайн — в пикселях кадра | прямые dp |
+| D-4 | Индикатор фокуса — свой модификатор; tv-material только при точном совпадении | AC-109; `SurfaceGlow` рисует тень на API 28 (AC-108) | tv-material по умолчанию |
+| D-5 | UDP 8086 в `next` не слушается до L3; разбор и тесты — в L0 | владелец порта — служба станции (AC-124) | слушатель в `MainActivity` |
+| D-6 | Coil в L0–L1 не подключается | нет сетевых изображений; обои — свой декодер с лимитами | Coil для обоев |
+| D-7 | Инструментальные UI-тесты не пишутся; UI — unit-тесты держателей, каталог, `walk.py`, `recomp_check.py`, скриншоты | спецификация, Testing; Robolectric — неодобренная зависимость | `ui-test-junit4` |
+| D-8 | `ConfirmDialogPolicyTest` сверяет ключи с `legacy-route-policy.json` | один источник `local_admin` с платформой | ручной список |
+| D-9 | Mi Box — только чтение и установка/удаление тестового APK по adb; без смены HOME, системных настроек и свойств, без перепрошивки | условие владельца (OD-4) | замеры с назначением HOME |
+| D-10 | `ci.yml` правит только T-5; дальнейшие проверки — через `tools/launcher_build/ci_checks.py` | `ci.yml` параллельно правит M1; меньше конфликтов | шаг в `ci.yml` на каждую задачу |
+| D-11 | Копии логики — в пакетах модулей `launcher-next/`, не в исходных пакетах | проверяемость AC-141 по FQN, различимость в логах | сохранение исходных пакетов |
+| D-12 | `CatalogActivity` — debug, `exported=false`, запуск через `adb root` | не расширять экспортируемую поверхность даже в debug | экспортированная debug-Activity |
 
 ## Dependencies
 
-Все проверки выполнены 2026-11-30: версии — `maven-mcp` `check_multiple_dependencies`/`expand_bom`; даты публикации — заголовок `Last-Modified` POM на `dl.google.com` / `repo1.maven.org`, `services.gradle.org/versions/all`; уязвимости — `maven-mcp` `get_dependency_vulnerabilities` (OSV); API — AAR-метаданные и исходники `-sources.jar` (`ksrc` в окружении без Gradle-проекта не запустился: «gradle not found» — исходники скачаны напрямую и разобраны). `android docs` CLI недоступен. Транзитивные зависимости OSV проверены выборочно (`lifecycle-runtime-compose-android 2.10.0`, `core 1.16.0`, `kotlin-stdlib 2.4.21`).
+Проверено 2026-11-30: версии — `maven-mcp check_multiple_dependencies`; OSV — `maven-mcp get_dependency_vulnerabilities`; даты — `Last-Modified` POM (`dl.google.com`, `repo1.maven.org`) и `services.gradle.org/versions/all`; совместимость — about-agp и kotlinlang (gradle-configure-project); AAR-метаданные — прошлый проход плана и ревьюер. Ни одна версия по сравнению с прежней редакцией не повышена; добавлены запасная связка B и `org.json` (OD-5).
 
 ```
-Dependency: com.android.tools.build:gradle (AGP) — role: сборка Android; bump 8.2.2 → 9.5.1 (обязателен для Compose 1.13)
-- latest stable: 9.5.3 (2026-11-25, 5 дней — моложе порога); выбрано 9.5.1 (2026-11-05); 9.5.2 — 2026-11-20
-- vulnerabilities: OSV — нет advisories для 9.5.1
-- API: AGP 9 — встроенный Kotlin (плагин kotlin-android не применяется), kotlinOptions → kotlin.compilerOptions; минимальный Gradle для 9.5 — 9.6.0 (about-agp). Major bump 8→9: исполнитель T-4 читает release notes AGP 9.0…9.5 (миграция DSL) до правки
-Dependency: Gradle wrapper — role: сборка; bump 8.5 → 9.9.1
-- latest stable: 9.9.3 (2026-11-27); выбрано 9.9.1 (2026-11-10, ≥ 9.6.0 для AGP 9.5); запасной — 9.8.2 (2026-10-19)
-- vulnerabilities: n/a (дистрибутив; sha256 дистрибутива фиксируется в gradle-wrapper.properties: distributionSha256Sum)
-Dependency: org.jetbrains.kotlin (KGP через AGP built-in) + org.jetbrains.kotlin.plugin.compose — role: компилятор Kotlin и Compose; bump 1.9.22 → 2.4.21
-- latest stable: 2.4.21 (2026-10-08); OSV — нет
-- API: плагин компилятора Compose = версия Kotlin; AGP 9.5.1 по умолчанию тянет KGP 2.2.10 (POM) — версия поднимается явным classpath/каталогом, проверяется `./gradlew buildEnvironment`
-Dependency: androidx.compose:compose-bom — role: ui, foundation, runtime, animation (1.13.0; material3 не подключается)
-- latest stable: 2026.11.01 (2026-11-19) = версия спецификации; предыдущий стабильный — 2026.09.00 (2026-09-09)
-- freshness gate: задача, впервые подключающая Compose (T-11), не стартует раньше 2026-12-03 (14 дней); иначе пин 2026.09.00 с пометкой в progress.md
-- vulnerabilities: OSV — нет (bom, ui, foundation, runtime, animation 1.13.0)
-- API: minCompileSdk 37.1, minAGP 9.1.0, minSdk 24 (< 26 проекта — ок)
+Dependency: com.android.tools.build:gradle (AGP) — role: сборка launcher-next/ (launcher/ остаётся на 8.2.2)
+- latest stable: 9.5.3 (2026-11-25, моложе порога); кандидаты: 9.5.1 (2026-11-05, связка A) и 9.3.1 (2026-07-23, связка B); выбор — спайк T-0
+- vulnerabilities: OSV — нет (9.5.1, 9.3.1)
+- API: AGP 9 — встроенный Kotlin, kotlin { compilerOptions }, newDsl по умолчанию, строже R8; min Gradle 9.5 → 9.6.0, 9.3 → 9.5.0; API 37.0 → AGP ≥ 9.1.1, 37.1 не задокументирован (проверка спайком)
+Dependency: Gradle wrapper — role: сборка launcher-next/
+- latest stable: 9.9.3 (2026-11-27); кандидаты 9.9.1 (2026-11-10, A) и 9.5.0 (2026-04-28, B); distributionSha256Sum обязателен
+Dependency: org.jetbrains.kotlin:kotlin-gradle-plugin + org.jetbrains.kotlin.plugin.compose — role: Kotlin и Compose-компилятор
+- latest stable: 2.4.21 (2026-10-08); OSV — нет; официально AGP 8.5.2–9.3.1, Gradle ≤ 9.7.0; задаётся явно (AGP 9.5.1 по POM тянет 2.2.10), проверка `buildEnvironment`
+Dependency: androidx.compose:compose-bom:2026.11.01 — role: ui, foundation, runtime, animation 1.13.0 (material3 не подключается)
+- latest stable: 2026.11.01 (2026-11-19); OD-2 закрыт: в репозиторий не раньше 2026-12-03 (в scratch-спайке T-0 — допустимо); OSV — нет
+- API: minCompileSdk 37.1, minAGP 9.1.0, minSdk 24
 Dependency: androidx.tv:tv-material:1.1.0 — role: ТВ-компоненты (условно, D-4)
-- latest stable: 1.1.0 (2026-05-06) = спецификация; OSV — нет
-- API (sources 1.1.0): Surface(onClick, onLongClick, scale, border, glow: ClickableSurfaceGlow, tonalElevation), Glow.None; SurfaceGlow рисует shadow → только Glow.None
+- latest stable: 1.1.0; OSV — нет; Surface(onClick, onLongClick, scale, border, glow, tonalElevation), Glow.None
 Dependency: androidx.activity:activity-compose:1.13.0 — role: setContent, BackHandler
-- latest stable: 1.13.0 (2026-03-11) = спецификация; OSV — нет; BackHandler(enabled, onBack) не deprecated
-Dependency: org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0 — role: прямое объявление (StateFlow, Dispatchers.IO) в :daemon/:app
-- latest stable: 1.11.0 (2026-05-07); OSV — нет; спецификация: «версия из графа Compose» — исполнитель сверяет с `:app:dependencies`, при более новой версии в графе пинит её
-Dependency: io.coil-kt.coil3:coil-compose:3.6.3 — role: изображения; в L0–L1 НЕ подключается (D-6)
-- latest stable: 3.6.3 (2026-09-18) = спецификация; OSV — нет; API: fun interface Fetcher { suspend fun fetch(): FetchResult? }, Fetcher.Factory, ImageLoader.Builder.components/memoryCache — свой Fetcher на HttpURLConnection возможен (для L2)
-Dependency: org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0 (testImplementation) — role: виртуальное время в тестах держателей состояния
-- НЕ в списке одобренных спецификацией → решение владельца OD-1; OSV — нет; без одобрения: runBlocking + внедряемые Clock/CoroutineDispatcher
-Dependency: junit:junit:4.13.2 — без изменений (latest stable, OSV — нет)
+- latest stable: 1.13.0; OSV — нет; BackHandler не deprecated
+Dependency: org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0 — role: прямое объявление (StateFlow, Dispatchers)
+- latest stable: 1.11.0; OSV — нет; сверка с графом Compose (`:app:dependencies`), при более новой в графе — пин её
+Dependency: org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0 (testImplementation) — role: виртуальное время в тестах
+- latest stable: 1.11.0; OSV — нет; OD-1 закрыт: одобрено
+Dependency: org.json:json:20260814 (testImplementation) — role: реальная реализация org.json в JVM-тестах разбора (android.jar — заглушка)
+- latest stable: 20260814 (2026-08-14, ≥ 14 дней); OSV — нет; в APK не попадает; НОВАЯ зависимость → OD-5 (открыт)
+- API: тот же пакет org.json (JSONObject/JSONArray), что во фреймворке Android; расхождения поведения с версией API 28 (например, `opt*`/`NaN`) покрываются тестами только на используемых методах
+Dependency: io.coil-kt.coil3:coil-compose:3.6.3 — role: изображения; в L0–L1 НЕ подключается (D-6); latest stable 3.6.3, OSV — нет
+Dependency: junit:junit:4.13.2 — без изменений
 ```
 
-Не добавляются (спецификация): Media3, библиотеки навигации, DI, ViewModel-Compose, OkHttp, сериализация, шифрованные prefs, Leanback, Firebase, Robolectric, `ui-test-junit4`, `ui-tooling` (превью не нужны: визуальная сверка — каталог).
-
-SDK: `platforms;android-37.1` ставится `sdkmanager` в `~/Android/Sdk` пользователем (без root) в T-4; CI — `android-actions/setup-android` или `sdkmanager` в job (решает T-6).
+Правило ≥ 14 дней соблюдено для всех пинов, кроме BOM (дата-ворота). Не добавляются: Media3, библиотеки навигации, DI, ViewModel-Compose, OkHttp, сериализация, шифрованные prefs, Leanback, Firebase, Robolectric, `ui-test-junit4`, `ui-tooling`.
 
 ## Risks & Mitigations
 
 | Риск | Вероятность / влияние | Митигация |
 |---|---|---|
-| AGP 9 + Kotlin 2.4 ломают сборку `legacy` (DSL, предупреждения как ошибки, lint) | средняя / высокое | T-4 отдельно, на неизменённом коде; `legacy` собирается и тесты зелёные до T-5; build-engineer |
-| R8 в `legacy` release ломает reflection (скрытые API Bluetooth, `org.json`) | средняя / высокое | keep-правила для классов `legacy` с reflection; дымовой прогон `legacyRelease` в эмуляторе в T-6; при неустранимом — R8 только для `next` с записью в Change log спецификации (решение владельца) |
-| `targetSdk 28` и AGP 9 (lint `ExpiredTargetSdkVersion`, проверки AGP) | низкая / среднее | `lint.disable` уже есть; проверяется сборкой T-4 |
-| Compose на A53/2 ГБ медленный | средняя / высокое | бюджеты AC-144 до L2; плоская иерархия; `fpx` без перекомпоновок; R8 + AOT `speed`; performance-expert после T-16 |
-| Нет разрешения на Mi Box | средняя / среднее | эмулятор, пометка «неподтверждён», риск в LH-1 (спецификация) |
-| Конфликт с M1 в общих файлах | средняя / среднее | общие точки только `.github/workflows/ci.yml` (M1 T-14) и AVD `os28`/CPU хоста при замерах — см. Execution order |
-| Нет дизайна L1 (P3) | высокая / блокирует L1 | T-P3 стартует параллельно L0; L0 от P3 не зависит |
-| `compileSdk 37.1` DSL в AGP 9.5 (минорный API) | средняя / низкое | исполнитель проверяет синтаксис `compileSdk { version = release(37) { minorApiLevel = 1 } }` по документации AGP 9.5 до правки; неверное — ошибка сборки, не тихий дефект |
-| Встроенные обои: источник и лицензия | средняя / низкое | рендер векторных `wall()` прототипа владельца в WebP (T-17); владелец утверждает в P3 |
-| Демон-эмуляция для Mi Box расходится с живым демоном | средняя / среднее | ответы — из записанного baseline M0; UDP-сценарий проверяется в эмуляторе против живого демона x86_64 |
+| Связка A собирается, но KGP вне официального диапазона даёт тихие дефекты | средняя / среднее | критерий (5) спайка; при предупреждениях — B; повтор `buildEnvironment` в T-4 |
+| `compileSdk 37.1` не принимается AGP 9.3.1/9.5.1 без флагов | средняя / среднее | критерий (4); флаг допускается только с записью риска; иначе OD владельцу |
+| Конфликт в `.github/workflows/ci.yml` с M1 (openapi-lint, TSan, T-14 — сейчас в рабочем дереве M1) | высокая / среднее | правка только в T-5; отдельный коммит только с `ci.yml`; начинать после коммита M1 T-14 или до его старта, на свежем HEAD; шаги M1 не трогать; при конфликте — rebase/ручное слияние с сохранением шагов M1 |
+| AVD `os28` и CPU хоста делятся с perf/e2e M1 | высокая / среднее | замеры (T-2, T-18) и `walk.py`/`shots.py` — не одновременно с `perf.py`/`m0_e2e.sh`/`m1_e2e.sh`; проверить `adb devices`/процессы эмулятора перед стартом |
+| Расхождение копии логики с критичным исправлением `launcher/` | низкая / среднее | журнал заморозки, `check_isolation.py --freeze` |
+| `org.json` не одобрен | средняя / низкое | запасной вариант OD-5 (собственный минимальный разборщик) |
+| Compose на A53/2 ГБ медленный | средняя / высокое | AC-144 до L2; `recomp_check.py`; R8 + AOT `speed`; performance-expert |
+| IP Mi Box не получен | средняя / среднее | эмулятор, «неподтверждён», риск в LH-1 |
+| Нет утверждения дизайна L1 (P3) | высокая / блокирует L1 | T-P3 параллельно L0; L0 от P3 не зависит |
+| Запуск `CatalogActivity` (`exported=false`) из `shots.py` | низкая / низкое | `adb root`; запасной `run-as`; проверка первым шагом T-10 |
+| Демон-эмуляция расходится с живым демоном | средняя / среднее | ответы из baseline M0; UDP-сценарий сверяется в эмуляторе с живым демоном x86_64 |
 
 ## Verification & Sources
 
-- **Источник истины:** AC спецификации (L0: AC-101…106, 141…143; L1: AC-107…113, 144, 145) + `docs/design/tv-launcher-screens.md` (раздел L1, утверждённый в P3) + `extraction` §1, §3, §5, §9 для токенов и геометрии. Достаточность: каждый AC проверяется командой/скриптом/тестом из `tasks.md`; визуальная часть — скриншоты каталога против утверждённого P3 (приёмка владельцем, AC-106). Baseline (AC-101) снимается **до** любой правки `launcher/` (T-2 предшествует T-4).
-- **Сложность: 9 (critical).** Тесты пишутся в каждой задаче с кодом; полное unit-покрытие логики и держателей состояния; экспертные ревью: security-expert (T-8, T-10), performance-expert (после T-16 и на T-19), ux-expert (P3 и после T-18), build-engineer (T-4…T-7).
-- **Пирамида:**
-  - L0 build: `cd launcher && JAVA_HOME=/usr/lib/jvm/java-21-openjdk ANDROID_HOME=~/Android/Sdk ./gradlew assembleLegacyDebug assembleNextDebug` (после T-5; до T-5 — `assembleDebug`);
-  - L1 static: `lint`, `tools/launcher_build/check_*.py`, grep-проверки AC-103/107/108;
-  - L2 unit: `testLegacyDebugUnitTest testNextDebugUnitTest` + `:daemon:testDebugUnitTest :design:testDebugUnitTest :player-api:testDebugUnitTest :player:testDebugUnitTest`; Python — `python3 -m unittest discover -s tools/launcher_perf/tests -t .` и `-s tools/launcher_build/tests -t .`.
-  - Сверх пирамиды по спецификации: `walk.py`, `shots.py`, замеры `tools/launcher_perf` в AVD `os28` и на Mi Box `[owner-confirm]`.
-- **Окружение:** `JAVA_HOME=/usr/lib/jvm/java-21-openjdk`, `ANDROID_HOME=~/Android/Sdk`, AVD `os28` (1920×1080, API 28), демон x86_64 SIM как в M0 (`tools/api_baseline/m0_e2e.sh`, шапка — рецепт сборки).
+- **Источник истины:** AC L0 (101…106, 141…143) и L1 (107…113, 144, 145) + `docs/design/tv-launcher-screens.md` (L1, утверждённый в P3) + `extraction` §1, §3, §5, §9.
+- **Покрытие AC → задачи:**
+
+| AC | Задачи | Проверка |
+|---|---|---|
+| AC-101 | T-1, T-2 | `baseline.md`, `daemon-contract.md`, тест согласованности контракта |
+| AC-102 | T-0 (связка), T-4, T-5 | сборки, `verify_apk_signer.py` + тесты, job `launcher-next` |
+| AC-103 | T-6 | `check_modules.py`, grep литералов |
+| AC-104 | T-7 | `:daemon` unit-тесты, security-expert |
+| AC-105 | T-8 | `SettingsStore`/миграция — unit-тесты |
+| AC-106 | T-10 (L0), T-17 (L1) | `shots.py`, `check_dex.py`, отметка владельца |
+| AC-141 | T-4, T-5 | `check_isolation.py`, `check_dex.py`, журнал заморозки, манифест `next` |
+| AC-142 | T-3 | `check_parity.py` |
+| AC-143 | T-9 | `check_manifest.py`, `IntentRouterTest`, `AesCtrProxyServerTest`, security-expert |
+| AC-107 | T-11 | `ContrastTest`, `FrameUnitTest`, `check_ui_rules.py` |
+| AC-108 | T-11 | `check_ui_rules.py` |
+| AC-109 | T-12 | `LongPressDetectorTest`, `ScreenStackTest`, `walk.py` |
+| AC-110 | T-14 | `HomeStateHolderTest`, `recomp_check.py`, `walk.py`, скриншоты |
+| AC-111 | T-15 | `AppsStateHolderTest`, `MoveModeTest`, `walk.py` |
+| AC-112 | T-16 | тесты политик и валидатора обоев, скриншоты |
+| AC-113 | T-11 (контраст), T-12 (анимации), T-17 (строки, `contentDescription`) | `check_ui_rules.py`, `MotionTest` |
+| AC-144 | T-18 | `early-check.md`, `compare.py` |
+| AC-145 | T-13 | `HoldProgressTest`, `ConfirmGateTest`, `ConfirmDialogPolicyTest` |
+
+- **Сложность: 9 (critical).** Тесты в каждой задаче с кодом; экспертные ревью: security-expert (T-7, T-9), performance-expert (после T-15 и на T-18), ux-expert (T-P3, T-17), build-engineer (T-0, T-4, T-5).
+- **Пирамида:** L0 build — `cd launcher-next && ./gradlew assembleDebug assembleRelease`; L1 static — `lint`, `python3 tools/launcher_build/ci_checks.py`; L2 unit — `./gradlew testDebugUnitTest` (все модули), Python — `python3 -m unittest discover -s tools/launcher_perf/tests -t .` и `-s tools/launcher_build/tests -t .`. Сверх пирамиды по спецификации: `walk.py`, `shots.py`, `recomp_check.py`, замеры.
+- **Окружение:** на хосте только `/usr/lib/jvm/java-21-openjdk`; AGP 9 требует JDK ≥ 17, поэтому Gradle запускается на JDK 21, байткод — target 17 (`compilerOptions.jvmTarget`, `compileOptions`); CI — JDK 17. Совместимость JDK 21 со связкой проверяет T-0, `ANDROID_HOME=~/Android/Sdk`, AVD `os28`, демон x86_64 SIM (`tools/api_baseline/m0_e2e.sh`, шапка).
 
 ## Out of Scope
 
-- L2…L5 (плеер, оверлеи, служба станции, настройки, мастер, маркет, удаление `legacy`).
-- Экраны настроек, включая «Заставка и обои → Показать сейчас», «Интерфейс → Signal», пользовательские пресеты EQ и «Голос станции» — L4a (AC-125). В L1 значения хранятся и применяются, переключаются из каталога.
-- UDP-слушатель 8086, `StationAudioService` с логикой, `OverlayService` — L3.
-- Функциональный токен лаунчера, 401/428 на экранах — M2a/M2b.
+- L2…L5; экраны настроек (AC-125) — L4a; UDP-слушатель 8086, `StationAudioService` с логикой, `OverlayService` — L3; токен лаунчера — M2a/M2b.
+- Любые правки `launcher/`, кроме журнала заморозки; перевод `launcher/` на AGP 9/R8.
 
 ## Execution order
 
-T-1 → T-2 (→ T-3 и T-P3 параллельно) → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10 → T-11 → **[P3 утверждён]** → T-12 → T-13 → T-14 → T-15 → T-16 → T-17 → T-18 → T-19 → gates.
+Зависимости: T-0 → T-4 → T-5 → T-6 → T-7 → T-8 → T-9 → T-10 → **[P3 утверждён]** → T-11 → T-12 → T-13 → T-14 → T-15 → T-16 → T-17 → T-18. Ветка T-1 → T-2 → T-3 → T-P3 идёт параллельно; T-7 ждёт T-2 (`daemon-contract.md`), T-18 ждёт T-2 (baseline).
 
-Каждая задача оставляет ветку зелёной: сборка обоих вариантов (после T-5), все unit-тесты, Python-тесты; `legacy` — дымовой прогон в эмуляторе в задачах, меняющих сборку.
+Каждая задача с кодом оставляет `launcher-next/` зелёным (сборка debug/release, все unit-тесты, `ci_checks.py`); `launcher/` не меняется (`git diff --stat <freeze>.. -- launcher/` пуст или покрыт журналом).
 
-**Запуски агента (один агент за запуск, связанные задачи вместе):**
+**Запуски агента (в `launcher-next/` — один агент за раз; документы и инструменты — параллельно):**
 
-| Запуск | Задачи | Почему вместе | Параллельно с M1 | Модель |
+| Запуск | Задачи | Почему вместе | Параллельно с M1 (R8: T-14, T-15, gates) | Модель |
 |---|---|---|---|---|
-| LR1 | T-1, T-2 | инструменты замеров и baseline/контракт; код лаунчера не меняется | да (Python, `tools/launcher_perf`); **замеры в `os28` не одновременно с perf/e2e M1** (общий AVD и CPU) | Sonnet |
-| LR2 | T-3, T-P3 | паритет и дизайн L1 — документы; паритет — вход дизайна | да | Sonnet (T-3), designer (T-P3); ux-expert-ревью дизайна |
-| LR3 | T-4, T-5 | стек и flavors — одна сборка, одна точка отказа `legacy` | да (только `launcher/`, `scripts/build_firmware.ps1`) | build-engineer, Sonnet |
-| LR4 | T-6 | подпись, R8, CI | **нет**: правит `.github/workflows/ci.yml`, как M1 T-14 — после R8 M1 или строго не одновременно | build-engineer, Sonnet |
-| LR5 | T-7, T-8 | модули и клиент демона | да | Sonnet; security-expert (Opus) по T-8 |
-| LR6 | T-9, T-10 | настройки, сетевая политика, экспорт, прокси | да | Sonnet; security-expert (Opus) по T-10 |
-| LR7 | T-11 | Compose и каталог (дата-ворота BOM) | да | Sonnet |
-| LR8 | T-12, T-13 | дизайн-система и фокус — основа всех экранов | да | Sonnet |
-| LR9 | T-14, T-15 | диалоги и главный экран | да | Sonnet |
-| LR10 | T-16 | приложения | да | Sonnet; performance-expert после |
-| LR11 | T-17 | заставка и обои | да | Sonnet |
-| LR12 | T-18 | тексты, доступность, скриншоты фазы | да | Sonnet; ux-expert |
-| LR13 | T-19 | ранняя проверка на устройстве `[owner-confirm]` | **замеры не одновременно с M1 perf** | Sonnet; performance-expert |
-| gates | `/finalize` по L0 (после LR7) и по L1 (после LR12); acceptance (`test-runner`) | — | — | по правилам |
+| LR0 | T-0 | спайк в scratch, только отчёт | да; не одновременно с `perf.py` M1 (CPU, AVD) | build-engineer (Sonnet) |
+| LR1 | T-1, T-2 | инструменты замеров, baseline, контракт | да (Python); замеры в `os28` — не одновременно с perf/e2e M1 | Sonnet |
+| LR2 | T-3, T-P3 | паритет — вход дизайна; сборка макетов Open Design | да | Sonnet; designer; ux-expert |
+| LR3 | T-4 | каркас проекта, заморозка | да (только `launcher-next/`, `tools/launcher_build/`) | build-engineer (Sonnet) |
+| LR4 | T-5 | подпись, R8, `-Launcher`, CI | **нет**: `ci.yml` — после коммита M1 T-14 (или до старта R8); отдельный коммит | build-engineer (Sonnet) |
+| LR5 | T-6, T-7 | модули и клиент демона (после T-2) | да | Sonnet; security-expert (Opus) по T-7 |
+| LR6 | T-8, T-9 | настройки, сетевая политика, экспорт, прокси | да | Sonnet; security-expert (Opus) по T-9 |
+| LR7 | T-10 | Compose и каталог, не раньше 2026-12-03 | да; `shots.py` — не одновременно с e2e M1 | Sonnet |
+| gate L0 | `/finalize` по L0; скриншоты L0 владельцу | — | — | по правилам |
+| LR8 | T-11, T-12 | дизайн-система и фокус | да | Sonnet |
+| LR9 | T-13, T-14 | диалоги и главный экран | да | Sonnet |
+| LR10 | T-15 | приложения | да | Sonnet; performance-expert |
+| LR11 | T-16 | заставка и обои | да | Sonnet |
+| LR12 | T-17 | тексты, доступность, скриншоты L1 | да | Sonnet; ux-expert |
+| LR13 | T-18 | ранняя проверка (Mi Box по adb, иначе эмулятор) | замеры — не одновременно с perf M1 | Sonnet; performance-expert |
+| gates L1 | `/finalize` по L1; acceptance (`test-runner`) | — | — | по правилам |
 
-Контрольные точки владельца: **P3** (дизайн L1) — до LR8; **AC-106** (скриншоты каталога L0 — после LR7, L1 — после LR12); **[owner-confirm]** — каждый заход на Mi Box (T-2, T-19); **AC-144** — решение «идти в L2» по результату T-19.
+Пока M1 закрывается (R8), безопасно параллельно идут LR0, LR1 (без замеров во время perf M1), LR2, LR3. LR4 — строго после коммита M1 T-14.
+
+Контрольные точки владельца: **P3** (дизайн L1) — до LR8; **AC-106** (скриншоты L0 после LR7, L1 после LR12); **AC-144** — решение «идти в L2» по T-18; IP Mi Box — к T-2/T-18.
 
 ## Контрольная точка P3 — экраны L1
 
-Утверждается `docs/design/tv-launcher-screens.md`, раздел L1 (для каждого: раскладка в `fpx`, состояния, начальный фокус, Back, тексты ошибок, длинные списки):
+Макеты заказаны владельцем в Open Design (проект `openstation-paper-signal`): главный экран с рядом «Приложения», быстрым доступом «Таймеры», баннером «Нет связи», «Ничего не играет»; экран «Приложения»; меню по длинному OK; два диалога подтверждения (обычный и с удержанием); состояния загрузки/пусто/ошибка; доработка заставки. T-P3 собирает их в `docs/design/tv-launcher-screens.md` (L1): для каждого экрана — раскладка в `fpx`, состояния, начальный фокус, Back/Home, тексты, длинные списки; сверяет с таблицей ниже; ux-expert; **утверждение владельцем**.
 
-| Экран / компонент L1 | Есть в Open Design (`openstation-paper-signal`) | Чего не хватает |
+| Экран / компонент L1 | Ожидаемый макет | Что сверить |
 |---|---|---|
-| Главный (AC-110) | ТВ 01 (`tv.js:9-24`) | адаптация: ряд «Приложения» (до 6 + «Все приложения») вместо «Избранное · умный дом» и «Сценарии»; быстрый доступ «Музыка/Приложения/Таймеры/Настройки» (в макете «Дом» вместо «Таймеры»); статусы «Микрофон выключен» и громкость с подписью; баннер «Нет связи со станцией»; «Ничего не играет» + «Моя волна»; скрытый блок погоды |
-| Приложения (AC-111) | **нет** (extraction §11 п.1) | сетка 6 колонок, плитка приложения, меню по длинному OK (6 пунктов), режим перемещения с подсказкой, скелетон, «Приложений нет», ошибка с «Повторить» |
-| Диалоги подтверждения (AC-145) | **нет** (§11 п.6) | обычный (фокус на безопасном), с удержанием (кольцо прогресса, «Удерживайте OK»), тело с параметрами операции |
-| Заставка (AC-112) | ТВ 05, только `dots`/слева снизу | стили «Тонкие», «Моно»; положения слева сверху и по центру; нижний скрим; ночное затемнение; слои дата/погода/«Сейчас играет» выкл.; сдвиг против выгорания |
-| Меню (длинное OK) | **нет** | общий компонент меню, фокус, Back |
-| Индикатор фокуса, кнопки, карточки, плитки | есть (`extraction` §3) | состояние «выключено»/недоступно (в прототипе нет disabled) |
-| Состояния загрузки/пусто/ошибка | **нет** (§2: нет ни одного) | скелетон (ритм `pulse` 1,4 с), пустые и ошибочные состояния для главного и приложений |
+| Главный (AC-110) | доработанный ТВ 01 | ряд «Приложения» (до 6 + «Все приложения»), быстрый доступ «Музыка/Приложения/Таймеры/Настройки», статусы «Микрофон выключен» и громкость с подписью, баннер «Нет связи со станцией», «Ничего не играет» + «Моя волна», скрытый блок погоды |
+| Приложения (AC-111) | новый | сетка 6 колонок, меню (6 пунктов), режим перемещения с подсказкой, скелетон, «Приложений нет», ошибка с «Повторить» |
+| Меню по длинному OK | новый | фокус, Back |
+| Диалоги (AC-145) | новые, два | фокус на безопасном, кольцо удержания, «Удерживайте OK», тело с параметрами |
+| Заставка (AC-112) | доработанный ТВ 05 | стили «Точечные/Тонкие/Моно», три положения, скрим, ночное затемнение, отключаемые слои, сдвиг |
+| Загрузка/пусто/ошибка | новые | скелетон (ритм `pulse` 1,4 с), тексты |
+| Индикатор фокуса, кнопки, карточки | `extraction` §3 | состояние «недоступно» |
 
-Не входят в L1 и не утверждаются сейчас (P3 фазы L4a): пользовательские пресеты эквалайзера (ползунки полос, имя, удаление) и пункт «Голос станции» с «Прослушать» — макетов нет в Open Design; экран кода сопряжения есть (ТВ 06), но относится к AC-131 (L4a).
+Не входят в L1 (P3 фазы L4a): пресеты эквалайзера, «Голос станции», экран кода сопряжения (AC-131).
 
-## Чек-лист проверки на устройстве (Mi Box 4) — каждый пункт `[owner-confirm]`
+## Чек-лист работы с Mi Box 4 (OD-4)
 
-1. Разрешение владельца на заход получено (дата/время в `progress.md`); `adb connect <ip>` (адрес даёт владелец).
-2. Зафиксированы: модель, `ro.build.version.release`, плотность (`wm density`), частота (`dumpsys display` → refresh), свободная память.
-3. На хосте запущен `tools/launcher_perf/daemon_stub.py`; `adb reverse tcp:8080 tcp:8080`, `adb reverse tcp:8086 tcp:8086`; проверка: `adb shell curl -s 127.0.0.1:8080/api/status` (или `toybox nc`) отвечает ответом baseline.
-4. Установка APK **поверх** не делается, если на приставке иной подписант: только на чистую установку тестового пакета; HOME-роль переключается и после замеров возвращается владельцу в исходное состояние (записать исходный HOME до начала).
-5. `cmd package compile -m speed -f com.openstation.launcher`.
-6. Прогоны протокола: 1 прогревочный + 5; холодный старт 10 запусков; PSS; простой 60 с; кадры — сценарий 60 нажатий.
-7. Снять: размер APK; результат в `baseline.md` (T-2) или `progress.md` + `docs/plans/tv-launcher-rewrite/early-check.md` (T-19).
-8. После: `adb reverse --remove-all`, удалить тестовый APK, восстановить исходный HOME, `adb disconnect`.
+Разрешено: подключение по adb, установка и удаление тестового APK, запуск по `am start -n`, чтение `dumpsys`/`/proc`, `adb reverse`, `cmd package compile` для тестового пакета. Запрещено: перепрошивка, изменение системных настроек и свойств (`settings put`, `setprop`, `wm density`), назначение HOME, `adb root`.
+
+1. Адрес — от владельца; `adb connect <ip>:5555`; дата и время захода — в `progress.md`.
+2. Зафиксировать: модель, `ro.build.version.release`, `wm density` (только чтение), частота (`dumpsys display`), свободная память; список установленных пакетов `pm list packages com.openstation` — до начала.
+3. На хосте `daemon_stub.py`; `adb reverse tcp:8080 tcp:8080`, `adb reverse tcp:8086 tcp:8086`; ответ `/api/status` проверяется из приложения (лог старта) или `toybox nc`.
+4. Установка тестового APK только на чистое место (`com.openstation.launcher` отсутствует); `cmd package compile -m speed -f com.openstation.launcher`.
+5. Прогоны: 1 прогревочный + 5; холодный старт 10 (`am start -W -n .../.MainActivity`); PSS; простой 60 с; кадры — сценарий без `KEYCODE_HOME`. Perfetto — только если трассировка уже включена (`getprop persist.traced.enable`); включать нельзя.
+6. Результат — `baseline.md` (T-2) или `early-check.md` (T-18).
+7. После: `adb reverse --remove-all`, `adb uninstall com.openstation.launcher`, сверка списка пакетов с п. 2, `adb disconnect`.
 
 ## Assumptions
 
-- ASSUMPTION: `StationStateSource` в `next` в L1 работает только на опросе `/api/status`; UDP-разбор с тестами есть, слушатель 8086 подключается в L3 — чтобы не было второго владельца порта; откат — подключить `UdpEventReceiver` в `AppContainer`.
-- ASSUMPTION: «Сейчас играет» в L1 — порт с пустой реализацией, действия — no-op с логом; живые данные — L2; откат — временная реализация через `/api/music/state` демона.
-- ASSUMPTION: Compose UI-тесты не пишутся (спецификация, Testing: «инструментальные UI-тесты не пишутся»); «скриншот-тесты» = `shots.py` + визуальная приёмка владельцем.
-- ASSUMPTION: встроенные обои (≥ 4, ≤ 400 КБ) — растеризация векторных сцен прототипа в WebP 1920×1080; владелец подтверждает в P3; откат — заменить файлы.
-- ASSUMPTION: `release-cert.sha256` создаётся после P1; до этого `build_firmware.ps1` для `next` падает с понятной ошибкой «нет сохранённого отпечатка», `legacy`-прошивка собирается прежним путём.
-- ASSUMPTION: проверка `build_firmware.ps1` выполняется чтением и сухим прогоном логики проверки в Python-эквиваленте (`pwsh` на хосте нет); полная — на машине сборки прошивки.
-- ASSUMPTION: тайм-аут опроса `/api/status` и интервалы — как в `legacy` (выписываются в `daemon-contract.md`).
+- ASSUMPTION: `StationStateSource` в L1 — только опрос `/api/status`; UDP-разбор с тестами есть, слушатель 8086 — в L3; откат — подключить `UdpEventReceiver` в `AppContainer`.
+- ASSUMPTION: «Сейчас играет» в L1 — пустой порт, действия — no-op с логом; откат — временная реализация через `/api/music/state`.
+- ASSUMPTION: `versionCode` `next` = 100+, `legacy` ≤ 99 — обновление поверх в L5 без переустановки; откат — другое число до первого релиза `next`.
+- ASSUMPTION: коммит заморозки `launcher/` = HEAD на момент T-4; откат — перенести отметку на другой коммит в `progress.md`.
+- ASSUMPTION: `-Launcher next` собирается собственным wrapper `launcher-next/`, а не системным Gradle, который `build_firmware.ps1` ищет для `launcher/`; откат — общий поиск с проверкой минимальной версии.
+- ASSUMPTION: проверка `build_firmware.ps1`/`deploy.ps1` — чтением и Python-эквивалентом (`verify_apk_signer.py`), `pwsh` на хосте нет; полная — на машине сборки прошивки.
+- ASSUMPTION: встроенные обои (≥ 4, ≤ 400 КБ) — растеризация сцен прототипа в WebP 1920×1080, подтверждается в P3.
+- ASSUMPTION: до получения IP Mi Box замеры T-2/T-18 — в эмуляторе с пометкой «неподтверждён»; Mi Box-раздел добавляется позже тем же чек-листом.
 
-## Open Questions
+## Owner decisions
 
-- [non-blocking] **OD-1** — одобрить `kotlinx-coroutines-test:1.11.0` (testImplementation) для виртуального времени в тестах держателей состояния? Рекомендация: да. Без одобрения: внедряемые `Clock`/диспетчер и `runBlocking`.
-- [non-blocking] **OD-2** — `compose-bom 2026.11.01` моложе 14 дней (опубликован 2026-11-19): принять с датой-воротами 2026-12-03 (рекомендация) или перейти на 2026.09.00?
-- [blocking для L1] **OD-3** — утверждение дизайна экранов L1 (P3, таблица выше).
-- [non-blocking] **OD-4** — разрешение на заходы на Mi Box 4 (T-2 baseline, T-19 ранняя проверка) и IP-адрес приставки.
-- [non-blocking] **OD-5** — если R8 ломает `legacy` release неустранимо: включить R8 только для `next` (отклонение от AC-102, запись в Change log спецификации)?
+Закрытые (2026-11-30):
+- **OD-1** — `kotlinx-coroutines-test:1.11.0` (testImplementation): одобрено.
+- **OD-2** — `compose-bom 2026.11.01`, подключение Compose в репозиторий не раньше 2026-12-03: одобрено.
+- **OD-4** — подключение к Mi Box 4 по adb для замеров: разрешено; IP владелец сообщит; до этого — эмулятор с пометкой «неподтверждён»; приставку не перепрошивать, системные настройки не менять.
+
+Открытые:
+- [blocking для L1] **OD-3** — утверждение дизайна L1 (P3). Макеты заказаны в Open Design (`openstation-paper-signal`); утверждение — контрольная точка перед T-11.
+- [blocking для T-7, частично] **OD-5** — `org.json:json:20260814` как `testImplementation` (реальная реализация `org.json` для JVM-тестов разбора; OSV чисто; в APK не попадает). Рекомендация: одобрить. Запасной вариант: собственный минимальный JSON-разборщик в `:daemon` (чистый Kotlin, используется и в продукте, и в тестах; ≈ 300 строк + свои тесты) — больше кода и риск расхождения с форматом демона.
+- [только при провале спайка] **OD-6** — если обе связки T-0 не проходят: BOM 2026.09.00 с повторным спайком или связка A с принятыми предупреждениями KGP.
+
+## Review
+
+Сводный ревьюер (2026-11-30, не закоммичен) — учтено:
+- Связки версий: Compose 1.13 → AGP ≥ 9.1 и compileSdk 37.1; AGP 9.5 → Gradle ≥ 9.6, JDK 17; KGP 2.4.21 вне диапазона для AGP 9.5.1/Gradle 9.9.1 → спайк T-0 с критерием и запасной связкой B (§2, D-1).
+- AGP 9.5.1 тянет KGP 2.2.10; встроенный Kotlin; newDsl; строже R8 → §2, T-0, T-4.
+- `org.json` в JVM-тестах — заглушка → OD-5.
+- Конфликты `ci.yml` и AVD с M1 → D-10, Risks, Execution order.
+- `DaemonClient`: `127.0.0.1`, без редиректов, лимит ответа, без логирования тел/токенов → §5, T-7.
+- `CatalogActivity` — `exported=false` → §7, D-12; метрика рекомпозиций → §6, T-14.
+- Проверенные блоки зависимостей сохранены и перепроверены (maven-mcp, OSV) — версии не повышались.
+
+Проверено планировщиком: каждый AC L0/L1 имеет задачу и исполнимую проверку (таблица покрытия); связки A/B проверены по about-agp и kotlinlang, существование и даты версий — по репозиториям. Остаточная неопределённость (`compileSdk 37.1` на AGP 9.3/9.5) закрывается спайком, а не планом.
