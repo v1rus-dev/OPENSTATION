@@ -63,6 +63,7 @@
 #include <malloc.h>
 #include <mbedtls/sha256.h>
 #include <mutex>
+#include <optional>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -4177,12 +4178,12 @@ fi
     ::unlink("/data/local/openstation/openstationd.ready");
     MediaReceiverManager media_receivers(g_stop);
     SpotifyMusic spotify_music(g_stop);
-    // Transitional (M1 T-5): the pre-router lambda, now called through the Router/Chain by three temporary routes.
-    auto legacy_api = [&](const HttpRequest& req) -> HttpResponse {
-            if (req.method == "GET" && req.path == "/api/status") {
+    // Transitional (M1 T-6): each branch of the former /api/* if-chain is a named handler h_<route_id> (a branch that
+    // served several routes carries the first route_id); legacy_api below keeps the old order. T-5 routes call legacy_api.
+            auto h_get_status = [&](const HttpRequest& req) -> HttpResponse {
                 return HttpResponse::json(build_status_json().dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/capabilities") {
+            };
+            auto h_get_capabilities = [&](const HttpRequest& req) -> HttpResponse {
                 using json::Value;
                 Value cap = Value::make_obj();
                 cap["firmwareVersion"] = Value::make_str(kFirmwareVersion);
@@ -4219,8 +4220,8 @@ fi
                 cap["visualizerStyles"] = make_str_arr({"pulse_bars", "beat_wave", "bass_nova", "mirror_meter", "spark_burst", "vu_plasma", "track_title", "stock_wave", "stock_pads", "stock_bricks", "stock_fluid"});
                 cap["inputActions"] = make_str_arr({"assistant", "play_pause", "next", "prev", "mic_mute", "led_cycle", "bt_toggle", "launcher", "stop_alarm", "vol_up", "vol_down", "none"});
                 return HttpResponse::json(cap.dump(-1));
-            }
-            if (req.path == "/api/music/provider" || req.path.rfind("/api/music/spotify/", 0) == 0) {
+            };
+            auto h_any_music_spotify_prefix = [&](const HttpRequest& req) -> HttpResponse {
                 auto response = spotify_music.handle(req);
                 if (response.status == 200 && req.path == "/api/music/spotify/command") {
                     json::Value input;
@@ -4231,14 +4232,14 @@ fi
                     }
                 }
                 return response;
-            }
-            if (req.path == "/api/music/receivers" && req.method == "GET") {
+            };
+            auto h_get_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
                 return HttpResponse::json(media_receivers.get_all_status().dump(-1));
-            }
-            if (req.path == "/api/music/receivers" && req.method == "POST") {
+            };
+            auto h_post_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
                 return media_receivers.handle_post(req, {});
-            }
-            if (req.method == "POST" && req.path == "/api/config") {
+            };
+            auto h_post_config = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -4267,8 +4268,8 @@ fi
                 }
                 save_cfg(c);
                 return HttpResponse::json(build_status_json().dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/led/calibrate") {
+            };
+            auto h_post_led_calibrate = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 int mode = -2;
                 if (json::Parser::parse(req.body, v) && v.get("mode")) {
@@ -4276,16 +4277,16 @@ fi
                 }
                 leds.trigger_calibration(mode, 4500);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/toggle") {
+            };
+            auto h_post_bluetooth_toggle = [&](const HttpRequest& req) -> HttpResponse {
                 toggle_bluetooth_mode();
                 json::Value resp = json::Value::make_obj();
                 resp["ok"] = json::Value::make_bool(true);
                 resp["enabled"] = json::Value::make_bool(bluetooth_enabled.load());
                 resp["discoverable"] = json::Value::make_bool(bluetooth_discoverable.load());
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/discoverable") {
+            };
+            auto h_post_bluetooth_discoverable = [&](const HttpRequest& req) -> HttpResponse {
                 int dur = 300;
                 json::Value v;
                 if (json::Parser::parse(req.body, v) && v.is_obj() && v.get("durationSec")) {
@@ -4297,16 +4298,16 @@ fi
                 resp["enabled"] = json::Value::make_bool(true);
                 resp["discoverable"] = json::Value::make_bool(true);
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/disable") {
+            };
+            auto h_post_bluetooth_disable = [&](const HttpRequest& req) -> HttpResponse {
                 apply_bluetooth_mode(false, false, 0);
                 json::Value resp = json::Value::make_obj();
                 resp["ok"] = json::Value::make_bool(true);
                 resp["enabled"] = json::Value::make_bool(false);
                 resp["discoverable"] = json::Value::make_bool(false);
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/adapter_state") {
+            };
+            auto h_post_bluetooth_adapter_state = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj() ||
                     !v.get("enabled") || !v.get("enabled")->is_bool() ||
@@ -4319,8 +4320,8 @@ fi
                 bluetooth_discoverable.store(discoverable);
                 if (!discoverable) bt_discoverable_until_ms.store(0);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/device_event") {
+            };
+            auto h_post_bluetooth_device_event = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (json::Parser::parse(req.body, v)) {
                     std::string ev = v.get("event") ? v.get("event")->as_str("") : "";
@@ -4335,15 +4336,15 @@ fi
                     }
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/leds/recover") {
+            };
+            auto h_post_leds_recover = [&](const HttpRequest& req) -> HttpResponse {
                 leds.force_recover_screen();
                 json::Value resp = json::Value::make_obj();
                 resp["ok"] = json::Value::make_bool(true);
                 resp["recoveries"] = json::Value::make_int(leds.screen_recoveries());
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/system/startup_show") {
+            };
+            auto h_post_system_startup_show = [&](const HttpRequest& req) -> HttpResponse {
                 bool force = (get_query_param(req.query, "force") == "1");
                 bool silent = (get_query_param(req.query, "silent") == "1");
                 json::Value bv;
@@ -4359,8 +4360,8 @@ fi
                 resp["ok"] = json::Value::make_bool(true);
                 resp["alreadyShown"] = json::Value::make_bool(already);
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/bluetooth/status") {
+            };
+            auto h_get_bluetooth_status = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value bt = json::Value::make_obj();
                 bt["ok"] = json::Value::make_bool(true);
                 bt["enabled"] = json::Value::make_bool(bluetooth_enabled.load());
@@ -4370,22 +4371,22 @@ fi
                 );
                 bt["deviceName"] = json::Value::make_str("OpenStation Max");
                 return HttpResponse::json(bt.dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/misc/status") {
+            };
+            auto h_get_misc_status = [&](const HttpRequest& req) -> HttpResponse {
                 refresh_misc_repair_status(/*allow_power_up=*/false);
                 auto up_s = std::chrono::duration_cast<std::chrono::seconds>(
                                 std::chrono::steady_clock::now() - start_tp)
                                 .count();
                 return HttpResponse::json(build_misc_repair_json(up_s).dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/misc/dismiss") {
+            };
+            auto h_post_misc_dismiss = [&](const HttpRequest& req) -> HttpResponse {
                 {
                     std::lock_guard<std::mutex> lk(g_misc_repair_state.mu);
                     g_misc_repair_state.dismissed = true;
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/misc/flash") {
+            };
+            auto h_post_misc_flash = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
@@ -4454,11 +4455,12 @@ fi
                 okr["targetDtId"] = json::Value::make_str(rep.target_dt_id);
                 okr["detail"] = json::Value::make_str(rep.detail);
                 return HttpResponse::json(okr.dump(-1));
-            }
-            if (req.path == "/api/plugins" && req.method == "GET") {
+            };
+            auto h_get_plugins = [&](const HttpRequest& req) -> HttpResponse {
                 return HttpResponse::json(plugins.get_plugins_json().dump(-1));
-            }
-            if (req.path.rfind("/api/plugins/", 0) == 0 && req.method == "POST") {
+            };
+            // Guard of the POST /api/plugins/ subtree (JSON content type + same origin), called before the nested routes.
+            auto plugins_same_origin = [&](const HttpRequest& req) -> std::optional<HttpResponse> {
                 const bool json_request = req.content_type == "application/json" ||
                                           req.content_type.rfind("application/json;", 0) == 0;
                 const bool same_origin = req.origin.empty() || req.origin == "http://" + req.host ||
@@ -4466,18 +4468,9 @@ fi
                 if (!json_request || !same_origin) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"Откройте веб-пульт станции напрямую\"}", 403);
                 }
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
-                    return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
-                }
-                auto json_err = [](const std::string& msg, int code = 400) {
-                    json::Value e = json::Value::make_obj();
-                    e["ok"] = json::Value::make_bool(false);
-                    e["error"] = json::Value::make_str(msg);
-                    return HttpResponse::json(e.dump(-1), code);
-                };
-
-                if (req.path == "/api/plugins/install") {
+                return std::nullopt;
+            };
+                auto h_post_plugins_install = [&](const HttpRequest& req, const json::Value& v, const auto& json_err) -> HttpResponse {
                     const auto* mv = v.get("manifest");
                     if (!mv || !mv->is_obj()) {
                         return json_err("Передайте JSON-манифест плагина в поле manifest");
@@ -4492,8 +4485,8 @@ fi
                     out["id"] = json::Value::make_str(pid);
                     out["plugin"] = plugins.get_plugin_json(pid);
                     return HttpResponse::json(out.dump(-1));
-                }
-                if (req.path == "/api/plugins/toggle") {
+                };
+                auto h_post_plugins_toggle = [&](const HttpRequest& req, const json::Value& v, const auto& json_err) -> HttpResponse {
                     const std::string pid = v.get("id") ? v.get("id")->as_str() : "";
                     const bool enabled = v.get("enabled") ? v.get("enabled")->as_bool(false) : false;
                     std::string err;
@@ -4505,8 +4498,8 @@ fi
                     out["plugin"] = plugins.get_plugin_json(pid);
                     out["summary"] = plugins.get_summary_json();
                     return HttpResponse::json(out.dump(-1));
-                }
-                if (req.path == "/api/plugins/uninstall") {
+                };
+                auto h_post_plugins_uninstall = [&](const HttpRequest& req, const json::Value& v, const auto& json_err) -> HttpResponse {
                     const std::string pid = v.get("id") ? v.get("id")->as_str() : "";
                     std::string err;
                     if (!plugins.uninstall(pid, err)) return json_err(err, 400);
@@ -4515,8 +4508,8 @@ fi
                     out["id"] = json::Value::make_str(pid);
                     out["summary"] = plugins.get_summary_json();
                     return HttpResponse::json(out.dump(-1));
-                }
-                if (req.path == "/api/plugins/settings") {
+                };
+                auto h_post_plugins_settings = [&](const HttpRequest& req, const json::Value& v, const auto& json_err) -> HttpResponse {
                     const std::string pid = v.get("id") ? v.get("id")->as_str() : "";
                     const auto* sv = v.get("settings");
                     if (!sv || !sv->is_obj()) return json_err("settings object is required");
@@ -4527,8 +4520,8 @@ fi
                     out["id"] = json::Value::make_str(pid);
                     out["plugin"] = plugins.get_plugin_json(pid);
                     return HttpResponse::json(out.dump(-1));
-                }
-                if (req.path == "/api/plugins/action" || req.path == "/api/plugins/run") {
+                };
+                auto h_post_plugins_action = [&](const HttpRequest& req, const json::Value& v, const auto& json_err) -> HttpResponse {
                     const std::string pid = v.get("id") ? v.get("id")->as_str() : "";
                     const std::string aid = v.get("actionId") ? v.get("actionId")->as_str() : "";
                     const json::Value args_obj = (v.get("args") && v.get("args")->is_obj())
@@ -4538,10 +4531,8 @@ fi
                     json::Value pjson = plugins.get_plugin_json(pid);
                     if (!pjson.is_null()) res["plugin"] = std::move(pjson);
                     return HttpResponse::json(res.dump(-1), ok ? 200 : 400);
-                }
-                return json_err("Unknown plugin endpoint", 404);
-            }
-            if (req.method == "GET" && req.path == "/api/weather") {
+                };
+            auto h_get_weather = [&](const HttpRequest& req) -> HttpResponse {
                 std::string city = url_decode_str(get_query_param(req.query, "city"));
                 int days = 3;
                 std::string ds = get_query_param(req.query, "days");
@@ -4588,8 +4579,8 @@ fi
                     trigger_weather_visuals(wres, !silent);
                 }
                 return HttpResponse::json(wres.dump(-1), (wres.get("ok") && wres.get("ok")->as_bool(false)) ? 200 : 502);
-            }
-            if (req.method == "POST" && req.path == "/api/location/detect") {
+            };
+            auto h_post_location_detect = [&](const HttpRequest& req) -> HttpResponse {
                 GeoLocationResult geo = detect_location_by_ip(&g_stop);
                 if (!geo.ok) {
                     json::Value err = json::Value::make_obj();
@@ -4620,8 +4611,8 @@ fi
                 out["lon"] = json::Value::make_num(geo.lon);
                 out["location"] = c.to_json()["location"];
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/audio/eq") {
+            };
+            auto h_post_audio_eq = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -4675,8 +4666,8 @@ fi
                 for (float g : c.audio.eq_bands) eb.push(json::Value::make_num(g));
                 out["eqBands"] = std::move(eb);
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/audio/route") {
+            };
+            auto h_post_audio_route = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (json::Parser::parse(req.body, v) && v.get("route") && v.get("route")->is_str()) {
                     std::string route = v.get("route")->as_str();
@@ -4698,8 +4689,8 @@ fi
                     return HttpResponse::json("{\"ok\":true}");
                 }
                 return HttpResponse::json("{\"error\":\"missing route\"}", 400);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/reload_eq") {
+            };
+            auto h_post_audio_reload_eq = [&](const HttpRequest& req) -> HttpResponse {
                 std::lock_guard<std::mutex> cfg_lock(config_apply_mu);
                 std::lock_guard<std::mutex> vol_lock(vol_apply_mu);
                 bool ok = mixer.reload_amp_defaults();
@@ -4717,8 +4708,8 @@ fi
                     apply_curve_unlocked(volume_osd_pct.load(), true, true, true);
                 }
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}");
-            }
-            if (req.method == "POST" && req.path == "/api/audio/test_tone") {
+            };
+            auto h_post_audio_test_tone = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 int freq = 440, dur = 700;
                 bool sweep = false;
@@ -4729,8 +4720,8 @@ fi
                 }
                 audio.play_test_tone(freq, dur, sweep);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/audio/capture_toggle") {
+            };
+            auto h_post_audio_capture_toggle = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 bool en = true;
                 if (json::Parser::parse(req.body, v) && v.get("enabled")) {
@@ -4738,8 +4729,8 @@ fi
                 }
                 audio.set_capture_enabled(en);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/audio/spectrum") {
+            };
+            auto h_post_audio_spectrum = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (json::Parser::parse(req.body, v)) {
                     const json::Value* arr = v.get("bands");
@@ -4754,15 +4745,15 @@ fi
                     }
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "GET" && req.path == "/api/audio/wav") {
+            };
+            auto h_get_audio_wav = [&](const HttpRequest& req) -> HttpResponse {
                 int sec = 5;
                 std::string qs = get_query_param(req.query, "sec");
                 if (!qs.empty()) sec = atoi(qs.c_str());
                 auto wav = audio.export_recent_wav(sec);
                 return HttpResponse::bytes(std::move(wav), "audio/wav", 200);
-            }
-            if (req.method == "POST" && req.path == "/api/wyoming/trigger") {
+            };
+            auto h_post_wyoming_trigger = [&](const HttpRequest& req) -> HttpResponse {
                 int dur = 6000;
                 json::Value v;
                 if (json::Parser::parse(req.body, v) && v.get("duration")) {
@@ -4770,8 +4761,8 @@ fi
                 }
                 wyoming.trigger_button_session(dur);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/trigger") {
+            };
+            auto h_post_assistant_trigger = [&](const HttpRequest& req) -> HttpResponse {
                 std::string reason = "webui";
                 std::string keyword = "stock";
                 bool wake = false;
@@ -4790,20 +4781,20 @@ fi
                 bool ok = wake ? assistant.trigger_wake_session(keyword)
                                : assistant.trigger_session(reason);
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 400);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/stop") {
+            };
+            auto h_post_assistant_stop = [&](const HttpRequest& req) -> HttpResponse {
                 assistant.stop_session("webui_stop");
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/text") {
+            };
+            auto h_post_assistant_text = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("text") || !v.get("text")->is_str()) {
                     return HttpResponse::json("{\"error\":\"missing text\"}", 400);
                 }
                 bool ok = assistant.send_text_prompt(v.get("text")->as_str());
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 400);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/update_announcement") {
+            };
+            auto h_post_assistant_update_announcement = [&](const HttpRequest& req) -> HttpResponse {
                 if (read_first_line(kPostOtaWizardPath).empty())
                     return HttpResponse::json("{\"ok\":false}", 409);
                 json::Value v;
@@ -4815,8 +4806,8 @@ fi
                 const std::string prompt = "Прочитай вслух только следующее сообщение, без дополнений: " + text;
                 bool ok = assistant.announce_update(prompt);
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 200 : 409);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/test") {
+            };
+            auto h_post_assistant_test = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 json::Parser::parse(req.body, v);
                 DaemonConfig c;
@@ -4841,8 +4832,8 @@ fi
                 }
                 json::Value pr = probe_gemini_live_json(key, model, proxy);
                 return HttpResponse::json(pr.dump(-1), 200);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/agent_mode") {
+            };
+            auto h_post_assistant_agent_mode = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -4871,8 +4862,8 @@ fi
                 resp["ok"] = json::Value::make_bool(true);
                 resp["agentMode"] = json::Value::make_bool(c.assistant.agent_mode);
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/leds/task_icon") {
+            };
+            auto h_post_leds_task_icon = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -4892,8 +4883,8 @@ fi
                 resp["ok"] = json::Value::make_bool(true);
                 resp["icon"] = json::Value::make_str(icon);
                 return HttpResponse::json(resp.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/setup/complete") {
+            };
+            auto h_post_setup_complete = [&](const HttpRequest& req) -> HttpResponse {
                 DaemonConfig c;
                 {
                     std::lock_guard<std::mutex> lk(cfg_mu);
@@ -4911,8 +4902,8 @@ fi
                     http.broadcast_ws_text(msg.dump(-1));
                 }
                 return HttpResponse::json(out);
-            }
-            if (req.method == "POST" && req.path == "/api/setup/dismiss_ota_wizard") {
+            };
+            auto h_post_setup_dismiss_ota_wizard = [&](const HttpRequest& req) -> HttpResponse {
                 ::unlink(kPostOtaWizardPath);
                 json::Value st = build_status_json();
                 std::string out = st.dump(-1);
@@ -4923,8 +4914,8 @@ fi
                     http.broadcast_ws_text(msg.dump(-1));
                 }
                 return HttpResponse::json(out);
-            }
-            if (req.method == "POST" && req.path == "/api/setup/reset") {
+            };
+            auto h_post_setup_reset = [&](const HttpRequest& req) -> HttpResponse {
                 DaemonConfig c;
                 {
                     std::lock_guard<std::mutex> lk(cfg_mu);
@@ -4941,8 +4932,8 @@ fi
                     http.broadcast_ws_text(msg.dump(-1));
                 }
                 return HttpResponse::json(out);
-            }
-            if (req.method == "GET" && req.path == "/api/system/dns/latency") {
+            };
+            auto h_get_system_dns_latency = [&](const HttpRequest& req) -> HttpResponse {
                 // Probe a fixed allowlist: hostnames supplied by clients must never reach a shell.
                 struct Probe { const char* host; const char* target; double ms = -1; };
                 Probe probes[] = {{"dns.comss.one", "dns.comss.one"},
@@ -4971,8 +4962,8 @@ fi
                     out[probe.host] = json::Value::make_int(probe.ms >= 0 ? static_cast<int>(std::round(probe.ms)) : -1);
                 }
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/system/dns") {
+            };
+            auto h_post_system_dns = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5004,8 +4995,8 @@ fi
                 }
                 if (!sr.output.empty()) out["output"] = json::Value::make_str(sr.output);
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/system/wifi_adb") {
+            };
+            auto h_get_system_wifi_adb = [&](const HttpRequest& req) -> HttpResponse {
                 DaemonConfig c;
                 {
                     std::lock_guard<std::mutex> lk(cfg_mu);
@@ -5016,8 +5007,8 @@ fi
                 out["ok"] = json::Value::make_bool(true);
                 out["wifiAdb"] = adb_mgr.get_status_json(local_ip, c.device_hostname);
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/system/wifi_adb") {
+            };
+            auto h_post_system_wifi_adb = [&](const HttpRequest& req) -> HttpResponse {
                 std::string action = "repair";
                 bool cfg_dirty = false;
                 std::lock_guard<std::mutex> apply_lk(config_apply_mu);
@@ -5084,22 +5075,22 @@ fi
                     http.broadcast_ws_text(msg.dump(-1));
                 }
                 return HttpResponse::json(out);
-            }
-            if (req.method == "POST" && req.path == "/api/system/restart_daemon") {
+            };
+            auto h_post_system_restart_daemon = [&](const HttpRequest& req) -> HttpResponse {
                 bool spawned = schedule_daemon_restart(500);
                 return HttpResponse::json(spawned ? "{\"ok\":true}" : "{\"ok\":false}", spawned ? 200 : 500);
-            }
-            if (req.method == "POST" && req.path == "/api/system/reboot") {
+            };
+            auto h_post_system_reboot = [&](const HttpRequest& req) -> HttpResponse {
                 spawn_detached({
                     "/system/bin/sh", "-c",
                     "sleep 0.6; /system/bin/svc power reboot || /system/bin/reboot"
                 });
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "GET" && req.path == "/api/ota/status") {
+            };
+            auto h_get_ota_status = [&](const HttpRequest& req) -> HttpResponse {
                 return HttpResponse::json(ota.get_status_json().dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/ota/check") {
+            };
+            auto h_post_ota_check = [&](const HttpRequest& req) -> HttpResponse {
                 if (!req.body.empty()) {
                     json::Value v;
                     if (json::Parser::parse(req.body, v) && v.is_obj()) {
@@ -5141,8 +5132,8 @@ fi
                 out["started"] = json::Value::make_bool(started);
                 out["ota"] = ota.get_status_json();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/ota/install") {
+            };
+            auto h_post_ota_install = [&](const HttpRequest& req) -> HttpResponse {
                 bool force = false;
                 if (!req.body.empty()) {
                     json::Value v;
@@ -5156,11 +5147,11 @@ fi
                 out["message"] = json::Value::make_str(r.message);
                 out["ota"] = ota.get_status_json();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/bootanim/status") {
+            };
+            auto h_get_bootanim_status = [&](const HttpRequest& req) -> HttpResponse {
                 return HttpResponse::json(ota.get_bootanim_status_json().dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/upload") {
+            };
+            auto h_post_bootanim_upload = [&](const HttpRequest& req) -> HttpResponse {
                 BootAnimOpResult r = ota.apply_uploaded_bootanimation(req.body.data(), req.body.size());
                 if (r.ok) {
                     DaemonConfig c;
@@ -5177,8 +5168,8 @@ fi
                 out["message"] = json::Value::make_str(r.message);
                 out["bootanim"] = ota.get_bootanim_status_json();
                 return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/restore") {
+            };
+            auto h_post_bootanim_restore = [&](const HttpRequest& req) -> HttpResponse {
                 BootAnimOpResult r = ota.restore_stock_bootanimation();
                 if (r.ok) {
                     DaemonConfig c;
@@ -5195,8 +5186,8 @@ fi
                 out["message"] = json::Value::make_str(r.message);
                 out["bootanim"] = ota.get_bootanim_status_json();
                 return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/install_ota") {
+            };
+            auto h_post_bootanim_install_ota = [&](const HttpRequest& req) -> HttpResponse {
                 DaemonConfig c;
                 {
                     std::lock_guard<std::mutex> lk(cfg_mu);
@@ -5212,16 +5203,16 @@ fi
                 out["bootanim"] = ota.get_bootanim_status_json();
                 out["ota"] = ota.get_status_json();
                 return HttpResponse::json(out.dump(-1), r.ok ? 200 : 400);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/preview") {
+            };
+            auto h_post_bootanim_preview = [&](const HttpRequest& req) -> HttpResponse {
                 spawn_detached({
                     "/system/bin/sh", "-c",
                     "setprop service.bootanim.exit 0; setprop ctl.start bootanim; sleep 5; "
                     "setprop service.bootanim.exit 1; sleep 1; setprop ctl.stop bootanim"
                 });
                 return HttpResponse::json("{\"ok\":true,\"message\":\"Предпросмотр заставки запущен на экране ТВ (5 сек)\"}");
-            }
-            if (req.method == "POST" && req.path == "/api/audio/volume") {
+            };
+            auto h_post_audio_volume = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5242,8 +5233,8 @@ fi
                 out["tweetersVolume"] = json::Value::make_int(twe);
                 out["headphoneVolume"] = json::Value::make_int(hp);
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/audio/volume_state") {
+            };
+            auto h_post_audio_volume_state = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5288,8 +5279,8 @@ fi
                     leds.update_volume_osd_if_active(applied_pct);
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/screen/text") {
+            };
+            auto h_post_screen_text = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("text") || !v.get("text")->is_str()) {
                     return HttpResponse::json("{\"error\":\"missing text\"}", 400);
@@ -5301,8 +5292,8 @@ fi
                 uint8_t b = static_cast<uint8_t>(std::clamp(v.get("b") ? v.get("b")->as_int(255) : 255, 0, 255));
                 leds.trigger_screen_text(txt, r, g, b, dur);
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/music/state") {
+            };
+            auto h_post_music_state = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5362,8 +5353,8 @@ fi
                     }
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/music/command") {
+            };
+            auto h_post_music_command = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5382,8 +5373,8 @@ fi
                     }
                 }
                 return HttpResponse::json(sent ? "{\"ok\":true}" : "{\"ok\":false}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/key") {
+            };
+            auto h_post_remote_key = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5400,8 +5391,8 @@ fi
                     ok = uinput.send_key(kc->as_int());
                 }
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/mouse") {
+            };
+            auto h_post_remote_mouse = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v)) {
                     return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5421,16 +5412,16 @@ fi
                     ok &= uinput.send_mouse_scroll(scr->as_int(0));
                 }
                 return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/find") {
+            };
+            auto h_post_remote_find = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value payload = json::Value::make_obj();
                 payload["cmd"] = json::Value::make_str("find_remote");
                 bool sent = ensure_launcher_service_udp(8086) && send_udp_json(8086, payload.dump(-1));
                 leds.trigger_flash(232, 198, 134, 2200);
                 leds.trigger_screen_text("ПУЛЬТ!", 232, 198, 134, 4000);
                 return HttpResponse::json(sent ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"launcher service unavailable\"}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/pair") {
+            };
+            auto h_post_remote_pair = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 const bool force = (json::Parser::parse(req.body, v) && v.get("force"))
                     ? v.get("force")->as_bool(true) : true;
@@ -5441,24 +5432,24 @@ fi
                 leds.trigger_flash(0, 212, 255, 1800);
                 leds.trigger_screen_text("BLE ПУЛЬТ", 0, 212, 255, 4000);
                 return HttpResponse::json(sent ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"launcher service unavailable\"}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/forget") {
+            };
+            auto h_post_remote_forget = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value payload = json::Value::make_obj();
                 payload["cmd"] = json::Value::make_str("forget_remote");
                 bool sent = ensure_launcher_service_udp(8086) && send_udp_json(8086, payload.dump(-1));
                 leds.trigger_flash(0, 212, 255, 1800);
                 leds.trigger_screen_text("BLE СБРОС", 0, 212, 255, 4000);
                 return HttpResponse::json(sent ? "{\"ok\":true}" : "{\"ok\":false,\"error\":\"launcher service unavailable\"}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/text") {
+            };
+            auto h_post_remote_text = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("text")) {
                     return HttpResponse::json("{\"error\":\"missing text\"}", 400);
                 }
                 dispatch_remote_text(v.get("text")->as_str());
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "POST" && req.path == "/api/remote/cec") {
+            };
+            auto h_post_remote_cec = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("cmd")) {
                     return HttpResponse::json("{\"error\":\"missing cmd\"}", 400);
@@ -5473,7 +5464,7 @@ fi
                 payload["action"] = json::Value::make_str(act);
                 send_udp_json(8086, payload.dump(-1));
                 return HttpResponse::json("{\"ok\":true}");
-            }
+            };
             auto finalize_pm_mutation = [&](const ShellResult& sr) {
                 bool ok = sr.output.find("Success") != std::string::npos;
                 if (ok) {
@@ -5493,7 +5484,7 @@ fi
                 out["output"] = json::Value::make_str(sr.timed_out ? (sr.output + "\n[timeout]") : sr.output);
                 return HttpResponse::json(out.dump(-1), ok ? 200 : 400);
             };
-            if (req.method == "POST" && req.path == "/api/apps/install") {
+            auto h_post_apps_install = [&](const HttpRequest& req) -> HttpResponse {
                 const bool has_file = !req.body_file.empty();
                 std::string apk_path = has_file ? req.body_file : "/data/local/openstation/app_upload_tmp/upload.apk";
                 if (!has_file) {
@@ -5529,8 +5520,8 @@ fi
                 ShellResult sr = run_argv_with_timeout({"/system/bin/pm", "install", "-r", "-g", "-d", apk_path}, 90);
                 unlink(apk_path.c_str());
                 return finalize_pm_mutation(sr);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/install_path") {
+            };
+            auto h_post_apps_install_path = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("path") || !v.get("path")->is_str()) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"missing path\"}", 400);
@@ -5594,8 +5585,8 @@ fi
                     unlink(can_path.c_str());
                 }
                 return finalize_pm_mutation(sr);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/uninstall") {
+            };
+            auto h_post_apps_uninstall = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("package") || !v.get("package")->is_str()) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"missing package\"}", 400);
@@ -5609,8 +5600,8 @@ fi
                 }
                 ShellResult sr = run_argv_with_timeout({"/system/bin/pm", "uninstall", pkg}, 45);
                 return finalize_pm_mutation(sr);
-            }
-            if (req.path == "/api/timers" || req.path == "/api/timers/cancel") {
+            };
+            auto h_get_timers = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value out = json::Value::make_obj();
                 if (req.method == "POST") {
                     json::Value v;
@@ -5644,8 +5635,8 @@ fi
                 }
                 out["timers"] = timers.list_timers_json();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "GET" && req.path == "/api/alarms") {
+            };
+            auto h_get_alarms = [&](const HttpRequest& req) -> HttpResponse {
                 DaemonConfig c;
                 {
                     std::lock_guard<std::mutex> lk(cfg_mu);
@@ -5655,8 +5646,8 @@ fi
                 out["alarms"] = c.to_json()["alarms"];
                 out["ringingAlarm"] = ringing_alarm_json();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/alarms") {
+            };
+            auto h_post_alarms = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 const json::Value* arr = nullptr;
                 if (!json::Parser::parse(req.body, v) || !(arr = v.get("alarms")) || !arr->is_arr()) {
@@ -5684,8 +5675,8 @@ fi
                 out["ok"] = json::Value::make_bool(true);
                 out["alarms"] = c.to_json()["alarms"];
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && (req.path == "/api/alarms/stop" || req.path == "/api/alarms/snooze")) {
+            };
+            auto h_post_alarms_stop = [&](const HttpRequest& req) -> HttpResponse {
                 RingingAlarm stopped;
                 if (!stop_ringing_alarm(stopped)) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"not_ringing\"}");
@@ -5720,9 +5711,8 @@ fi
                 out["id"] = json::Value::make_int(stopped.id);
                 out["ringingAlarm"] = json::Value::make_null();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if ((req.method == "GET" && req.path == "/api/ha/states") ||
-                (req.method == "POST" && req.path == "/api/ha/service")) {
+            };
+            auto h_get_ha_states = [&](const HttpRequest& req) -> HttpResponse {
                 static const char* kHaDomains[] = {"light", "switch", "fan", "cover", "climate", "vacuum",
                                                    "media_player", "scene", "script", "sensor", "binary_sensor"};
                 auto ha_domain_ok = [](const std::string& d) {
@@ -5845,21 +5835,21 @@ fi
                 }
                 out["entities"] = std::move(ents);
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/apps/cache") {
+            };
+            auto h_post_apps_cache = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (json::Parser::parse(req.body, v) && v.is_arr()) {
                     std::lock_guard<std::mutex> lk(apps_mu);
                     apps_cache = std::move(v);
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "GET" && req.path == "/api/apps") {
+            };
+            auto h_get_apps = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value out = json::Value::make_obj();
                 out["apps"] = list_apps_json_arr();
                 return HttpResponse::json(out.dump(-1));
-            }
-            if (req.method == "POST" && req.path == "/api/apps/launch") {
+            };
+            auto h_post_apps_launch = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
                 if (!json::Parser::parse(req.body, v) || !v.get("package") || !v.get("package")->is_str()) {
                     return HttpResponse::json("{\"error\":\"missing package\"}", 400);
@@ -5889,8 +5879,8 @@ fi
                     });
                 }
                 return HttpResponse::json("{\"ok\":true}");
-            }
-            if (req.method == "GET" && req.path == "/api/logs") {
+            };
+            auto h_get_logs = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value arr = json::Value::make_arr();
                 for (const auto& l : Logger::instance().recent(150)) {
                     arr.push(json::Value::make_str(l));
@@ -5898,6 +5888,271 @@ fi
                 json::Value out = json::Value::make_obj();
                 out["logs"] = std::move(arr);
                 return HttpResponse::json(out.dump(-1));
+            };
+
+            // Transitional dispatch chain (M1 T-6): same order and conditions as the former if-chain; T-7 replaces it.
+    auto legacy_api = [&](const HttpRequest& req) -> HttpResponse {
+            if (req.method == "GET" && req.path == "/api/status") {
+                return h_get_status(req);
+            }
+            if (req.method == "GET" && req.path == "/api/capabilities") {
+                return h_get_capabilities(req);
+            }
+            if (req.path == "/api/music/provider" || req.path.rfind("/api/music/spotify/", 0) == 0) {
+                return h_any_music_spotify_prefix(req);
+            }
+            if (req.path == "/api/music/receivers" && req.method == "GET") {
+                return h_get_music_receivers(req);
+            }
+            if (req.path == "/api/music/receivers" && req.method == "POST") {
+                return h_post_music_receivers(req);
+            }
+            if (req.method == "POST" && req.path == "/api/config") {
+                return h_post_config(req);
+            }
+            if (req.method == "POST" && req.path == "/api/led/calibrate") {
+                return h_post_led_calibrate(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bluetooth/toggle") {
+                return h_post_bluetooth_toggle(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bluetooth/discoverable") {
+                return h_post_bluetooth_discoverable(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bluetooth/disable") {
+                return h_post_bluetooth_disable(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bluetooth/adapter_state") {
+                return h_post_bluetooth_adapter_state(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bluetooth/device_event") {
+                return h_post_bluetooth_device_event(req);
+            }
+            if (req.method == "POST" && req.path == "/api/leds/recover") {
+                return h_post_leds_recover(req);
+            }
+            if (req.method == "POST" && req.path == "/api/system/startup_show") {
+                return h_post_system_startup_show(req);
+            }
+            if (req.method == "GET" && req.path == "/api/bluetooth/status") {
+                return h_get_bluetooth_status(req);
+            }
+            if (req.method == "GET" && req.path == "/api/misc/status") {
+                return h_get_misc_status(req);
+            }
+            if (req.method == "POST" && req.path == "/api/misc/dismiss") {
+                return h_post_misc_dismiss(req);
+            }
+            if (req.method == "POST" && req.path == "/api/misc/flash") {
+                return h_post_misc_flash(req);
+            }
+            if (req.path == "/api/plugins" && req.method == "GET") {
+                return h_get_plugins(req);
+            }
+            if (req.path.rfind("/api/plugins/", 0) == 0 && req.method == "POST") {
+                if (auto denied = plugins_same_origin(req)) return *denied;
+                json::Value v;
+                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
+                    return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
+                }
+                auto json_err = [](const std::string& msg, int code = 400) {
+                    json::Value e = json::Value::make_obj();
+                    e["ok"] = json::Value::make_bool(false);
+                    e["error"] = json::Value::make_str(msg);
+                    return HttpResponse::json(e.dump(-1), code);
+                };
+
+                if (req.path == "/api/plugins/install") {
+                    return h_post_plugins_install(req, v, json_err);
+                }
+                if (req.path == "/api/plugins/toggle") {
+                    return h_post_plugins_toggle(req, v, json_err);
+                }
+                if (req.path == "/api/plugins/uninstall") {
+                    return h_post_plugins_uninstall(req, v, json_err);
+                }
+                if (req.path == "/api/plugins/settings") {
+                    return h_post_plugins_settings(req, v, json_err);
+                }
+                if (req.path == "/api/plugins/action" || req.path == "/api/plugins/run") {
+                    return h_post_plugins_action(req, v, json_err);
+                }
+                return json_err("Unknown plugin endpoint", 404);
+            }
+            if (req.method == "GET" && req.path == "/api/weather") {
+                return h_get_weather(req);
+            }
+            if (req.method == "POST" && req.path == "/api/location/detect") {
+                return h_post_location_detect(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/eq") {
+                return h_post_audio_eq(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/route") {
+                return h_post_audio_route(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/reload_eq") {
+                return h_post_audio_reload_eq(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/test_tone") {
+                return h_post_audio_test_tone(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/capture_toggle") {
+                return h_post_audio_capture_toggle(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/spectrum") {
+                return h_post_audio_spectrum(req);
+            }
+            if (req.method == "GET" && req.path == "/api/audio/wav") {
+                return h_get_audio_wav(req);
+            }
+            if (req.method == "POST" && req.path == "/api/wyoming/trigger") {
+                return h_post_wyoming_trigger(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/trigger") {
+                return h_post_assistant_trigger(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/stop") {
+                return h_post_assistant_stop(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/text") {
+                return h_post_assistant_text(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/update_announcement") {
+                return h_post_assistant_update_announcement(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/test") {
+                return h_post_assistant_test(req);
+            }
+            if (req.method == "POST" && req.path == "/api/assistant/agent_mode") {
+                return h_post_assistant_agent_mode(req);
+            }
+            if (req.method == "POST" && req.path == "/api/leds/task_icon") {
+                return h_post_leds_task_icon(req);
+            }
+            if (req.method == "POST" && req.path == "/api/setup/complete") {
+                return h_post_setup_complete(req);
+            }
+            if (req.method == "POST" && req.path == "/api/setup/dismiss_ota_wizard") {
+                return h_post_setup_dismiss_ota_wizard(req);
+            }
+            if (req.method == "POST" && req.path == "/api/setup/reset") {
+                return h_post_setup_reset(req);
+            }
+            if (req.method == "GET" && req.path == "/api/system/dns/latency") {
+                return h_get_system_dns_latency(req);
+            }
+            if (req.method == "POST" && req.path == "/api/system/dns") {
+                return h_post_system_dns(req);
+            }
+            if (req.method == "GET" && req.path == "/api/system/wifi_adb") {
+                return h_get_system_wifi_adb(req);
+            }
+            if (req.method == "POST" && req.path == "/api/system/wifi_adb") {
+                return h_post_system_wifi_adb(req);
+            }
+            if (req.method == "POST" && req.path == "/api/system/restart_daemon") {
+                return h_post_system_restart_daemon(req);
+            }
+            if (req.method == "POST" && req.path == "/api/system/reboot") {
+                return h_post_system_reboot(req);
+            }
+            if (req.method == "GET" && req.path == "/api/ota/status") {
+                return h_get_ota_status(req);
+            }
+            if (req.method == "POST" && req.path == "/api/ota/check") {
+                return h_post_ota_check(req);
+            }
+            if (req.method == "POST" && req.path == "/api/ota/install") {
+                return h_post_ota_install(req);
+            }
+            if (req.method == "GET" && req.path == "/api/bootanim/status") {
+                return h_get_bootanim_status(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bootanim/upload") {
+                return h_post_bootanim_upload(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bootanim/restore") {
+                return h_post_bootanim_restore(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bootanim/install_ota") {
+                return h_post_bootanim_install_ota(req);
+            }
+            if (req.method == "POST" && req.path == "/api/bootanim/preview") {
+                return h_post_bootanim_preview(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/volume") {
+                return h_post_audio_volume(req);
+            }
+            if (req.method == "POST" && req.path == "/api/audio/volume_state") {
+                return h_post_audio_volume_state(req);
+            }
+            if (req.method == "POST" && req.path == "/api/screen/text") {
+                return h_post_screen_text(req);
+            }
+            if (req.method == "POST" && req.path == "/api/music/state") {
+                return h_post_music_state(req);
+            }
+            if (req.method == "POST" && req.path == "/api/music/command") {
+                return h_post_music_command(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/key") {
+                return h_post_remote_key(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/mouse") {
+                return h_post_remote_mouse(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/find") {
+                return h_post_remote_find(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/pair") {
+                return h_post_remote_pair(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/forget") {
+                return h_post_remote_forget(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/text") {
+                return h_post_remote_text(req);
+            }
+            if (req.method == "POST" && req.path == "/api/remote/cec") {
+                return h_post_remote_cec(req);
+            }
+            if (req.method == "POST" && req.path == "/api/apps/install") {
+                return h_post_apps_install(req);
+            }
+            if (req.method == "POST" && req.path == "/api/apps/install_path") {
+                return h_post_apps_install_path(req);
+            }
+            if (req.method == "POST" && req.path == "/api/apps/uninstall") {
+                return h_post_apps_uninstall(req);
+            }
+            if (req.path == "/api/timers" || req.path == "/api/timers/cancel") {
+                return h_get_timers(req);
+            }
+            if (req.method == "GET" && req.path == "/api/alarms") {
+                return h_get_alarms(req);
+            }
+            if (req.method == "POST" && req.path == "/api/alarms") {
+                return h_post_alarms(req);
+            }
+            if (req.method == "POST" && (req.path == "/api/alarms/stop" || req.path == "/api/alarms/snooze")) {
+                return h_post_alarms_stop(req);
+            }
+            if ((req.method == "GET" && req.path == "/api/ha/states") ||
+                (req.method == "POST" && req.path == "/api/ha/service")) {
+                return h_get_ha_states(req);
+            }
+            if (req.method == "POST" && req.path == "/api/apps/cache") {
+                return h_post_apps_cache(req);
+            }
+            if (req.method == "GET" && req.path == "/api/apps") {
+                return h_get_apps(req);
+            }
+            if (req.method == "POST" && req.path == "/api/apps/launch") {
+                return h_post_apps_launch(req);
+            }
+            if (req.method == "GET" && req.path == "/api/logs") {
+                return h_get_logs(req);
             }
             return HttpResponse::json("{\"error\":\"unknown endpoint\"}", 404);
     };
