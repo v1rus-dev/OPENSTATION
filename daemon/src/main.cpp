@@ -9,6 +9,7 @@
 #include "api/legacy/setup_system_deps.hpp"
 #include "api/legacy/ota_apps_plugins_deps.hpp"
 #include "api/legacy/device_misc_deps.hpp"
+#include "api/legacy/music_audio_deps.hpp"
 #include "api/legacy_chain.hpp"
 #include "api/middleware/audit.hpp"
 #include "api/middleware/auth.hpp"
@@ -4200,29 +4201,6 @@ fi
     SpotifyMusic spotify_music(g_stop);
     // Transitional (M1 T-6): each branch of the former /api/* if-chain is a named handler h_<route_id> (a branch that
     // served several routes carries the first route_id); legacy_api below keeps the old order. T-5 routes call legacy_api.
-            auto h_any_music_spotify_prefix = [&](const HttpRequest& req) -> HttpResponse {
-                return spotify_music.handle(req);
-            };
-            // POST /api/music/spotify/command: the same call plus the former post-processing of `command` (pause the
-            // other player on play/resume). It used to be a path check inside the shared prefix branch.
-            auto h_post_music_spotify_command = [&](const HttpRequest& req) -> HttpResponse {
-                auto response = spotify_music.handle(req);
-                if (response.status == 200) {
-                    json::Value input;
-                    if (json::Parser::parse(req.body, input)) {
-                        const auto* action = input.get("action");
-                        if (action && (action->as_str() == "play" || action->as_str() == "resume"))
-                            send_udp_json(8086, "{\"cmd\":\"action\",\"action\":\"PAUSE\"}");
-                    }
-                }
-                return response;
-            };
-            auto h_get_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
-                return HttpResponse::json(media_receivers.get_all_status().dump(-1));
-            };
-            auto h_post_music_receivers = [&](const HttpRequest& req) -> HttpResponse {
-                return media_receivers.handle_post(req, {});
-            };
             auto h_post_bluetooth_toggle = [&](const HttpRequest& req) -> HttpResponse {
                 toggle_bluetooth_mode();
                 json::Value resp = json::Value::make_obj();
@@ -4292,147 +4270,6 @@ fi
                 );
                 bt["deviceName"] = json::Value::make_str("OpenStation Max");
                 return HttpResponse::json(bt.dump(-1));
-            };
-            auto h_post_audio_eq = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                std::lock_guard<std::mutex> apply_lk(config_apply_mu);
-                DaemonConfig c;
-                {
-                    std::lock_guard<std::mutex> lk(cfg_mu);
-                    bool preset_given = false;
-                    bool bands_given = false;
-                    bool bass_given = false;
-                    std::string next_preset = cfg.audio.eq_preset;
-                    if (const auto* p = v.get("preset"); p && p->is_str()) {
-                        if (!is_valid_eq_preset(p->as_str())) {
-                            return HttpResponse::json("{\"error\":\"invalid preset\"}", 400);
-                        }
-                        next_preset = p->as_str();
-                        cfg.audio.eq_preset = next_preset;
-                        preset_given = true;
-                    }
-                    if (const auto* eb = v.get("bands") ? v.get("bands") : v.get("eqBands");
-                        eb && eb->is_arr() && !eb->arr_val.empty()) {
-                        for (size_t i = 0; i < 10 && i < eb->arr_val.size(); ++i) {
-                            cfg.audio.eq_bands[i] = std::clamp(static_cast<float>(eb->arr_val[i].as_double(0.0)), -12.0f, 12.0f);
-                        }
-                        bands_given = true;
-                    }
-                    if (const auto* bb = v.get("bassBoost"); bb && bb->is_num()) {
-                        cfg.audio.bass_boost = std::clamp(bb->as_int(cfg.audio.bass_boost), 0, 100);
-                        bass_given = true;
-                    }
-                    if (preset_given && next_preset != "custom" && !bands_given) {
-                        int def_bass = cfg.audio.bass_boost;
-                        apply_eq_preset_defaults(next_preset, cfg.audio.eq_bands, def_bass);
-                        if (!bass_given) cfg.audio.bass_boost = def_bass;
-                    } else if ((bands_given || bass_given) && !preset_given) {
-                        cfg.audio.eq_preset = "custom";
-                    }
-                    cfg.sanitize_and_validate();
-                    c = cfg;
-                }
-                audio.update_config(c.audio);
-                push_eq_to_launcher(c);
-                push_style_sync_to_launcher(c);
-                save_cfg(c);
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(true);
-                out["preset"] = json::Value::make_str(c.audio.eq_preset);
-                out["bassBoost"] = json::Value::make_int(c.audio.bass_boost);
-                json::Value eb = json::Value::make_arr();
-                for (float g : c.audio.eq_bands) eb.push(json::Value::make_num(g));
-                out["eqBands"] = std::move(eb);
-                return HttpResponse::json(out.dump(-1));
-            };
-            auto h_post_audio_route = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (json::Parser::parse(req.body, v) && v.get("route") && v.get("route")->is_str()) {
-                    std::string route = v.get("route")->as_str();
-                    if (!is_valid_output_route(route)) {
-                        return HttpResponse::json("{\"error\":\"invalid route\"}", 400);
-                    }
-                    std::lock_guard<std::mutex> apply_lk(config_apply_mu);
-                    DaemonConfig c;
-                    {
-                        std::lock_guard<std::mutex> lk(cfg_mu);
-                        cfg.audio.output_route = route;
-                    }
-                    reapply_current_volume_and_route(true, true);
-                    {
-                        std::lock_guard<std::mutex> lk(cfg_mu);
-                        c = cfg;
-                    }
-                    save_cfg(c);
-                    return HttpResponse::json("{\"ok\":true}");
-                }
-                return HttpResponse::json("{\"error\":\"missing route\"}", 400);
-            };
-            auto h_post_audio_reload_eq = [&](const HttpRequest& req) -> HttpResponse {
-                std::lock_guard<std::mutex> cfg_lock(config_apply_mu);
-                std::lock_guard<std::mutex> vol_lock(vol_apply_mu);
-                bool ok = mixer.reload_amp_defaults();
-                if (ok) {
-                    DaemonConfig c;
-                    {
-                        std::lock_guard<std::mutex> lk(cfg_mu);
-                        c = cfg;
-                    }
-                    mixer.set_bool("Woofer EQ Switch", c.audio.woofer_eq);
-                    mixer.set_bool("Woofer DRC Switch", c.audio.woofer_drc);
-                    mixer.set_bool("Tweeters EQ Switch", c.audio.tweeters_eq);
-                    mixer.set_bool("Tweeters DRC Switch", c.audio.tweeters_drc);
-                    mixer.set_enum("Loopback Enable", c.audio.loopback_enable ? "Enable" : "Disable");
-                    apply_curve_unlocked(volume_osd_pct.load(), true, true, true);
-                }
-                return HttpResponse::json(ok ? "{\"ok\":true}" : "{\"ok\":false}");
-            };
-            auto h_post_audio_test_tone = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                int freq = 440, dur = 700;
-                bool sweep = false;
-                if (json::Parser::parse(req.body, v)) {
-                    if (v.get("freq")) freq = v.get("freq")->as_int(440);
-                    if (v.get("duration")) dur = v.get("duration")->as_int(700);
-                    if (v.get("sweep")) sweep = v.get("sweep")->as_bool(false);
-                }
-                audio.play_test_tone(freq, dur, sweep);
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_audio_capture_toggle = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                bool en = true;
-                if (json::Parser::parse(req.body, v) && v.get("enabled")) {
-                    en = v.get("enabled")->as_bool(true);
-                }
-                audio.set_capture_enabled(en);
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_audio_spectrum = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (json::Parser::parse(req.body, v)) {
-                    const json::Value* arr = v.get("bands");
-                    if (arr && arr->is_arr()) {
-                        std::array<float, 24> bands{};
-                        for (size_t i = 0; i < std::min<size_t>(24, arr->arr_val.size()); ++i) {
-                            double dv = arr->arr_val[i].as_double(0.0);
-                            float fv = std::isfinite(dv) ? static_cast<float>(dv) : 0.0f;
-                            bands[i] = std::clamp(fv, 0.0f, 1.0f);
-                        }
-                        audio.push_external_spectrum(bands);
-                    }
-                }
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_get_audio_wav = [&](const HttpRequest& req) -> HttpResponse {
-                int sec = 5;
-                std::string qs = get_query_param(req.query, "sec");
-                if (!qs.empty()) sec = atoi(qs.c_str());
-                auto wav = audio.export_recent_wav(sec);
-                return HttpResponse::bytes(std::move(wav), "audio/wav", 200);
             };
             auto h_post_wyoming_trigger = [&](const HttpRequest& req) -> HttpResponse {
                 int dur = 6000;
@@ -4543,155 +4380,6 @@ fi
                 resp["ok"] = json::Value::make_bool(true);
                 resp["agentMode"] = json::Value::make_bool(c.assistant.agent_mode);
                 return HttpResponse::json(resp.dump(-1));
-            };
-            auto h_post_audio_volume = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v)) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                int woo = 3, twe = 3, hp = 0;
-                int applied = 0;
-                if (const auto* p = v.get("percent"); p && p->is_num()) {
-                    applied = set_android_volume_pct(p->as_int(volume_osd_pct.load()), true, &woo, &twe, &hp);
-                } else if (const auto* d = v.get("delta"); d && d->is_num()) {
-                    applied = step_android_volume_pct(d->as_int(0), true, &woo, &twe, &hp);
-                } else {
-                    applied = step_android_volume_pct(0, true, &woo, &twe, &hp);
-                }
-                json::Value out = json::Value::make_obj();
-                out["ok"] = json::Value::make_bool(true);
-                out["volumePercent"] = json::Value::make_int(applied);
-                out["wooferVolume"] = json::Value::make_int(woo);
-                out["tweetersVolume"] = json::Value::make_int(twe);
-                out["headphoneVolume"] = json::Value::make_int(hp);
-                return HttpResponse::json(out.dump(-1));
-            };
-            auto h_post_audio_volume_state = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v)) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                if (const auto* m = v.get("max"); m && m->is_num()) {
-                    android_vol_max.store(std::clamp(m->as_int(15), 1, 200));
-                }
-                bool show_osd = v.get("showOsd") ? v.get("showOsd")->as_bool(true) : true;
-                int applied_pct = 0;
-                bool suppressed = false;
-                bool should_note_user_vol = false;
-                {
-                    std::lock_guard<std::mutex> lk(vol_apply_mu);
-                    int64_t age_ms = steady_ms_now() - last_daemon_vol_cmd_ms.load();
-                    if (age_ms >= 0 && age_ms < 900) {
-                        suppressed = true;
-                    } else {
-                        int pct = volume_osd_pct.load();
-                        bool first_sync = !first_vol_state_seen.exchange(true);
-                        if (startup_ramp_pending.load() && !show_osd) {
-                            // Keep startup volume before the first sound; background Android sync must not bypass it.
-                            pct = volume_osd_pct.load();
-                        } else if (const auto* p = v.get("percent"); p && p->is_num()) {
-                            pct = std::clamp(p->as_int(pct), 0, 100);
-                            volume_osd_pct.store(pct);
-                            if (!first_sync || show_osd) should_note_user_vol = true;
-                        }
-                        apply_curve_unlocked(pct, first_sync, true, false);
-                        reconcile_unlocked();
-                        applied_pct = pct;
-                    }
-                }
-                if (suppressed) {
-                    return HttpResponse::json("{\"ok\":true,\"suppressed\":true}");
-                }
-                if (should_note_user_vol) {
-                    note_user_volume(applied_pct, false);
-                }
-                if (show_osd) {
-                    leds.trigger_volume_osd(applied_pct);
-                } else {
-                    leds.update_volume_osd_if_active(applied_pct);
-                }
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_music_state = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v)) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                int64_t now_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
-                                     std::chrono::steady_clock::now().time_since_epoch())
-                                     .count();
-                bool should_banner = false;
-                bool keep_track_title = false;
-                bool clear_track_title = false;
-                bool started_yandex_playback = false;
-                std::string full_track_title;
-                {
-                    std::lock_guard<std::mutex> lk(music_mu);
-                    const bool was_playing = music_state.playing && !music_state.paused;
-                    music_state.update_from_json(v, now_ms);
-                    const bool active = music_state.playing && !music_state.paused;
-                    started_yandex_playback = !was_playing && active;
-                    if (!music_state.title.empty()) {
-                        full_track_title = music_state.artist.empty()
-                            ? music_state.title
-                            : (music_state.artist + " - " + music_state.title);
-                    }
-                    if (active && !full_track_title.empty()) {
-                        keep_track_title = true;
-                        const std::string key =
-                            (!music_state.track_id.empty() ? music_state.track_id : "") + "|" + full_track_title;
-                        if (key != last_announced_music_banner) {
-                            last_announced_music_banner = key;
-                            should_banner = true;
-                        }
-                    } else if (!music_state.playing && !music_state.paused && full_track_title.empty()) {
-                        last_announced_music_banner.clear();
-                        clear_track_title = true;
-                    } else if (!full_track_title.empty()) {
-                        keep_track_title = true;
-                    }
-                }
-                if (started_yandex_playback) spotify_music.pause_if_playing();
-                update_led_music_playing();
-                if (keep_track_title) {
-                    leds.set_music_track_title(full_track_title);
-                } else if (clear_track_title) {
-                    leds.set_music_track_title("");
-                }
-                if (should_banner) {
-                    bool skip_banner_for_track_vis = false;
-                    {
-                        std::lock_guard<std::mutex> clk(cfg_mu);
-                        skip_banner_for_track_vis =
-                            cfg.led_screen.auto_music_visualizer &&
-                            cfg.led_screen.visualizer_style == "track_title" &&
-                            cfg.led_screen.mode != "off";
-                    }
-                    if (!skip_banner_for_track_vis) {
-                        leds.trigger_music_track_banner(full_track_title);
-                    }
-                }
-                return HttpResponse::json("{\"ok\":true}");
-            };
-            auto h_post_music_command = [&](const HttpRequest& req) -> HttpResponse {
-                json::Value v;
-                if (!json::Parser::parse(req.body, v)) {
-                    return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
-                }
-                bool udp_ok = ensure_launcher_service_udp(8086);
-                std::string raw = v.dump(-1);
-                bool sent = udp_ok && send_udp_json(8086, raw);
-                if (const auto* cmd = v.get("cmd"); cmd && cmd->is_str() && cmd->as_str() == "launch_music") {
-                    if (!sent) {
-                        const auto* login = v.get("openLogin");
-                        if (login && login->is_bool() && login->as_bool()) {
-                            sent = spawn_detached({"/system/bin/am", "start", "-n", "com.openstation.launcher/.YandexMusicActivity", "--es", "tab", "auth", "--ez", "open_login", "true"});
-                        } else {
-                            sent = spawn_detached({"/system/bin/am", "start", "-n", "com.openstation.launcher/.YandexMusicActivity"});
-                        }
-                    }
-                }
-                return HttpResponse::json(sent ? "{\"ok\":true}" : "{\"ok\":false}");
             };
             auto h_post_remote_key = [&](const HttpRequest& req) -> HttpResponse {
                 json::Value v;
@@ -5030,6 +4718,8 @@ fi
     auto bind_route = [&](const char* route_id, std::function<HttpResponse(const HttpRequest&)> fn) {
         api_router.bind_handler(route_id, [fn = std::move(fn)](const HttpRequest& r, const api::AuthContext&) { return fn(r); });
     };
+    api::legacy::MusicAudioDeps music_audio_deps{android_vol_max, apply_curve_unlocked, audio, cfg, cfg_mu, config_apply_mu, first_vol_state_seen, last_announced_music_banner, last_daemon_vol_cmd_ms, leds, media_receivers, mixer, music_mu, music_state, note_user_volume, push_eq_to_launcher, push_style_sync_to_launcher, reapply_current_volume_and_route, reconcile_unlocked, save_cfg, set_android_volume_pct, spotify_music, startup_ramp_pending, steady_ms_now, step_android_volume_pct, update_led_music_playing, vol_apply_mu, volume_osd_pct};
+    api::legacy::register_music_audio_routes(api_router, music_audio_deps);
     api::legacy::DeviceMiscDeps device_misc_deps{cfg, cfg_mu, leds, ota, save_cfg, start_tp};
     api::legacy::register_device_misc_routes(api_router, device_misc_deps);
     api::legacy::OtaAppsPluginsDeps ota_apps_plugins_deps{apps_cache, apps_mu, cfg, cfg_mu, config_apply_mu, launch_market_activity, launch_music_activity, leds, list_apps_json_arr, ota, plugins, save_cfg};
@@ -5038,22 +4728,12 @@ fi
     api::legacy::register_setup_system_routes(api_router, setup_system_deps);
     api::legacy::StatusConfigDeps status_config_deps{apply_hw_config, build_status_json, cfg, cfg_mu, config_apply_mu, inputs, kFirmwareVersion, push_style_sync_to_launcher, save_cfg, trigger_weather_visuals};
     api::legacy::register_status_config_routes(api_router, status_config_deps);
-    bind_route("any_music_spotify_prefix", h_any_music_spotify_prefix);
-    bind_route("get_music_receivers", h_get_music_receivers);
-    bind_route("post_music_receivers", h_post_music_receivers);
     bind_route("post_bluetooth_toggle", h_post_bluetooth_toggle);
     bind_route("post_bluetooth_discoverable", h_post_bluetooth_discoverable);
     bind_route("post_bluetooth_disable", h_post_bluetooth_disable);
     bind_route("post_bluetooth_adapter_state", h_post_bluetooth_adapter_state);
     bind_route("post_bluetooth_device_event", h_post_bluetooth_device_event);
     bind_route("get_bluetooth_status", h_get_bluetooth_status);
-    bind_route("post_audio_eq", h_post_audio_eq);
-    bind_route("post_audio_route", h_post_audio_route);
-    bind_route("post_audio_reload_eq", h_post_audio_reload_eq);
-    bind_route("post_audio_test_tone", h_post_audio_test_tone);
-    bind_route("post_audio_capture_toggle", h_post_audio_capture_toggle);
-    bind_route("post_audio_spectrum", h_post_audio_spectrum);
-    bind_route("get_audio_wav", h_get_audio_wav);
     bind_route("post_wyoming_trigger", h_post_wyoming_trigger);
     bind_route("post_assistant_trigger", h_post_assistant_trigger);
     bind_route("post_assistant_stop", h_post_assistant_stop);
@@ -5061,10 +4741,6 @@ fi
     bind_route("post_assistant_update_announcement", h_post_assistant_update_announcement);
     bind_route("post_assistant_test", h_post_assistant_test);
     bind_route("post_assistant_agent_mode", h_post_assistant_agent_mode);
-    bind_route("post_audio_volume", h_post_audio_volume);
-    bind_route("post_audio_volume_state", h_post_audio_volume_state);
-    bind_route("post_music_state", h_post_music_state);
-    bind_route("post_music_command", h_post_music_command);
     bind_route("post_remote_key", h_post_remote_key);
     bind_route("post_remote_mouse", h_post_remote_mouse);
     bind_route("post_remote_find", h_post_remote_find);
@@ -5081,15 +4757,6 @@ fi
     bind_route("post_alarms_snooze", [&](const HttpRequest& r) { return h_alarms_stop(r, true); });
     bind_route("get_ha_states", [&](const HttpRequest& r) { return h_ha(r, false); });
     bind_route("post_ha_service", [&](const HttpRequest& r) { return h_ha(r, true); });
-    bind_route("get_music_spotify_status", h_any_music_spotify_prefix);
-    bind_route("get_music_spotify_callback", h_any_music_spotify_prefix);
-    bind_route("get_music_provider", h_any_music_spotify_prefix);
-    bind_route("post_music_provider", h_any_music_spotify_prefix);
-    bind_route("post_music_spotify_login", h_any_music_spotify_prefix);
-    bind_route("post_music_spotify_finish", h_any_music_spotify_prefix);
-    bind_route("post_music_spotify_browse", h_any_music_spotify_prefix);
-    bind_route("post_music_spotify_command", h_post_music_spotify_command);
-    bind_route("post_music_spotify_logout", h_any_music_spotify_prefix);
     api_router.verify_complete();
     // M1 has no token store, step-up or audit consumers: fail-closed/pass-through seams (see api/middleware/*).
     api::NoTokenAuthenticator api_auth([&]() {
