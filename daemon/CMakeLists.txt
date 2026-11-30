@@ -125,7 +125,9 @@ if(ANDROID)
         src/api/router.cpp
         src/api/scope_predicates.cpp
         src/api/legacy/status_config_routes.cpp
+        src/api/legacy/setup_system_routes.cpp
         src/api/legacy/status_config_routes.cpp
+        src/api/legacy/setup_system_routes.cpp
         src/api/middleware/host_check.cpp
         src/api/middleware/auth.cpp
         src/api/middleware/scope.cpp
