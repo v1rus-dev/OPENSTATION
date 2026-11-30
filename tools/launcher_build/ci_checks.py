@@ -25,14 +25,21 @@ def _unittests():
     return subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tools/launcher_build/tests", "-t", "."], cwd=ROOT)
 
 
+def _perf_tests():
+    # Тесты инструментов замеров (T-1) и согласованность контракта демона (T-2); устройств не требуют.
+    rc = subprocess.call([sys.executable, "-m", "unittest", "discover", "-s", "tools/launcher_perf/tests", "-t", "."], cwd=ROOT)
+    return rc or subprocess.call([sys.executable, "tools/launcher_perf/daemon_stub.py", "--self-test"], cwd=ROOT)
+
+
 CHECKS = [
     ("isolation", lambda: check_isolation.main([])),
-    # Без --require-contract, пока нет daemon-contract.md (T-2); после T-2 включить строгий режим.
-    ("parity", lambda: check_parity.main([])),
+    # daemon-contract.md есть (T-2): его отсутствие или несверенные UDP-команды/ключи — ошибка.
+    ("parity", lambda: check_parity.main(["--require-contract"])),
     # Граф модулей запускает Gradle (нужны ANDROID_HOME/JAVA_HOME, как для сборки); литералы демона — только grep.
     ("modules", lambda: check_modules.main([])),
     ("dex", _dex),
     ("unittest", _unittests),
+    ("launcher_perf", _perf_tests),
 ]
 
 
