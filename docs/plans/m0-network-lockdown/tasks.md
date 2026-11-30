@@ -105,7 +105,7 @@
   - THEN `git diff --color-moved=plain` не показывает изменённых строк, кроме места вызова и `#ifdef`
   - AND множество имён инструментов совпадает с эталоном, кроме удалённых `shell_exec`/`adb_exec`; текст setup-JSON (с нормализацией `<DT>`) — тоже, кроме текста агента в сборке без `OPENSTATION_DEV_AGENT_SHELL`
   - AND `--list-tools` не содержит `shell_exec`/`adb_exec`
-  - AND grep «полный ADB и root-доступ» вне `#ifdef` даёт 0 совпадений; в исполнителе `main.cpp` нет веток `shell_exec`/`adb_exec` вне `#ifdef`
+  - AND grep «полный ADB и root-доступ» и «root-доступ» вне `#ifdef` даёт 0 совпадений; в исполнителе `main.cpp` нет веток `shell_exec`/`adb_exec` вне `#ifdef`
   - AND в плане перечислены все оставшиеся инструменты с возможностью (инвентаризация; плагины и запуск приложений отмечены как остающиеся пути, вне scope)
   - AND в `m0-deltas.json` добавлена запись для `assistant.systemPrompt` (дефолтный промпт в `/api/config` меняется: убраны `shell_exec` и «полный root-доступ») со ссылкой на AC-2
   - (SSRF-ограничение `fetch_url`/`http_request` — отдельная задача T-4b)
@@ -442,7 +442,7 @@
   - `scripts/build_service_images.ps1`
   - `scripts/tests/__init__.py`
 - acceptance:
-  - THE SYSTEM SHALL в CI запускать Python-тесты (`scripts/tests`, `tools/api_baseline/tests`), ctest с новыми тестами и проверку `strings` по артефакту NDK: маркер `OPENSTATION_BUILD_FLAGS=SIM:0;SHELL:0;ANON:0;SAS:<n>` присутствует, строки `shell_exec`, `adb_exec`, `полный ADB и root-доступ` отсутствуют
+  - THE SYSTEM SHALL в CI запускать Python-тесты (`scripts/tests`, `tools/api_baseline/tests`), ctest с новыми тестами и проверку `strings` по артефакту NDK: маркер `OPENSTATION_BUILD_FLAGS=SIM:0;SHELL:0;ANON:0;SAS:<n>` присутствует, строки `shell_exec`, `adb_exec`, `полный ADB и root-доступ`, `root-доступ` отсутствуют
   - THE SYSTEM SHALL в release-скриптах прерывать сборку при `SIM:1`, `SHELL:1` или найденной запрещённой строке
   - IF проверка не может выполниться THEN release-скрипт падает, а не пропускает молча
   - AND проверка `strings` на `OPENSTATION_SIM` не используется

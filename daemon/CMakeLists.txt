@@ -76,6 +76,7 @@ if(ANDROID)
         src/net/media_receivers.cpp
         src/net/mqtt_client.cpp
         src/net/http_client.cpp
+        src/net/ssrf_guard.cpp
         src/net/spotify_music.cpp
         src/net/web_tools.cpp
         src/ota/ota_manager.cpp
@@ -231,14 +232,23 @@ if(OPENSTATION_BUILD_TESTS)
             tests/plugin_manager_test.cpp
             src/plugins/plugin_manager.cpp
             src/net/http_client.cpp
+            src/net/ssrf_guard.cpp
         )
         target_link_libraries(plugin_manager_test PRIVATE mbedtls mbedx509 mbedcrypto Threads::Threads)
+
+        openstation_add_test(ssrf_guard_test
+            tests/ssrf_guard_test.cpp
+            src/net/ssrf_guard.cpp
+            src/net/http_client.cpp
+        )
+        target_link_libraries(ssrf_guard_test PRIVATE mbedtls mbedx509 mbedcrypto Threads::Threads)
 
         openstation_add_test(dsp_plugin_test
             tests/dsp_plugin_test.cpp
             src/plugins/dsp_plugin.cpp
             src/plugins/plugin_manager.cpp
             src/net/http_client.cpp
+            src/net/ssrf_guard.cpp
         )
         target_link_libraries(dsp_plugin_test PRIVATE mbedtls mbedx509 mbedcrypto Threads::Threads)
     endif()

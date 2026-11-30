@@ -1,5 +1,6 @@
 #include "net/web_tools.hpp"
 #include "net/http_client.hpp"
+#include "net/ssrf_guard.hpp"
 #include "utils/logger.hpp"
 
 #include <algorithm>
@@ -350,6 +351,7 @@ std::string detect_timezone_by_ip(const std::atomic<bool>* abort_req) {
     req.timeout_ms = 5500;
     req.max_redirects = 0;
     req.abort_req = abort_req;
+    req.forbid_local_destinations = true;
     HttpClientResponse r = http_perform(req);
     json::Value doc;
     if (!r.ok || r.status_code != 200 || !json::Parser::parse(r.body, doc)) return "";
@@ -746,6 +748,15 @@ json::Value tool_get_weather(const std::string& city,
     return res;
 }
 
+namespace {
+json::Value forbidden_destination_result() {
+    json::Value res = json::Value::make_obj();
+    res["ok"] = json::Value::make_bool(false);
+    res["error"] = json::Value::make_str(ssrf::kForbiddenError);
+    return res;
+}
+} // namespace
+
 json::Value tool_fetch_url(const std::string& url,
                            bool raw,
                            int max_chars,
@@ -764,6 +775,7 @@ json::Value tool_fetch_url(const std::string& url,
     req.timeout_ms = 8000;
     req.abort_req = abort_req;
     HttpClientResponse r = http_perform(req);
+    if (!r.ok && r.error == ssrf::kForbiddenError) return forbidden_destination_result();
 
     res["ok"] = Value::make_bool(r.ok && r.status_code >= 200 && r.status_code < 400);
     res["status"] = Value::make_int(r.status_code);
@@ -813,6 +825,7 @@ json::Value tool_http_request(const std::string& url,
     req.verify_tls = !insecure;
     req.timeout_ms = 8000;
     req.abort_req = abort_req;
+    req.forbid_local_destinations = true;
 
     if (!trim_ws(headers_json).empty()) {
         Value hj;
@@ -825,6 +838,7 @@ json::Value tool_http_request(const std::string& url,
     }
 
     HttpClientResponse r = http_perform(req);
+    if (!r.ok && r.error == ssrf::kForbiddenError) return forbidden_destination_result();
     res["ok"] = Value::make_bool(r.ok && r.status_code >= 200 && r.status_code < 400);
     res["status"] = Value::make_int(r.status_code);
     if (!r.status_text.empty()) res["statusText"] = Value::make_str(r.status_text);

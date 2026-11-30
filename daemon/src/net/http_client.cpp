@@ -1,4 +1,5 @@
 #include "net/http_client.hpp"
+#include "net/ssrf_guard.hpp"
 #include "assistant/ca_roots_fallback.hpp"
 #include "assistant/tls_ws_client.hpp"
 #include "utils/logger.hpp"
@@ -213,26 +214,64 @@ int connect_tcp(const std::string& host,
                 int port,
                 int timeout_ms,
                 const std::atomic<bool>* abort_req,
-                std::string& err_out) {
-    struct addrinfo hints {};
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    char port_str[16];
-    snprintf(port_str, sizeof(port_str), "%d", port);
-
+                std::string& err_out,
+                bool forbid_local = false) {
     struct addrinfo* res = nullptr;
-    int gai = getaddrinfo(host.c_str(), port_str, &hints, &res);
-    if (gai != 0 || !res) {
-        err_out = std::string("DNS failed: ") + gai_strerror(gai);
-        return -1;
-    }
-
+    // forbid_local: the vetted addresses below are connected to directly (no second DNS lookup),
+    // so a rebinding answer cannot differ between the check and the connect.
+    std::vector<ssrf::IpAddr> vetted;
+    std::vector<sockaddr_storage> vetted_sa;
+    std::vector<struct addrinfo> vetted_ai;
     std::vector<struct addrinfo*> order;
-    for (struct addrinfo* p = res; p; p = p->ai_next) {
-        if (p->ai_family == AF_INET) order.push_back(p);
-    }
-    for (struct addrinfo* p = res; p; p = p->ai_next) {
-        if (p->ai_family != AF_INET) order.push_back(p);
+    if (forbid_local) {
+        std::string ssrf_err;
+        if (!ssrf::resolve_checked(host, ssrf::active_environment(), vetted, ssrf_err)) {
+            err_out = ssrf_err;
+            return -1;
+        }
+        vetted_sa.resize(vetted.size());
+        vetted_ai.resize(vetted.size());
+        for (size_t i = 0; i < vetted.size(); ++i) {
+            std::memset(&vetted_sa[i], 0, sizeof(sockaddr_storage));
+            std::memset(&vetted_ai[i], 0, sizeof(struct addrinfo));
+            if (vetted[i].v6) {
+                auto* s6 = reinterpret_cast<sockaddr_in6*>(&vetted_sa[i]);
+                s6->sin6_family = AF_INET6;
+                s6->sin6_port = htons(static_cast<uint16_t>(port));
+                std::memcpy(&s6->sin6_addr, vetted[i].b, 16);
+                vetted_ai[i].ai_family = AF_INET6;
+                vetted_ai[i].ai_addrlen = sizeof(sockaddr_in6);
+            } else {
+                auto* s4 = reinterpret_cast<sockaddr_in*>(&vetted_sa[i]);
+                s4->sin_family = AF_INET;
+                s4->sin_port = htons(static_cast<uint16_t>(port));
+                std::memcpy(&s4->sin_addr, vetted[i].b, 4);
+                vetted_ai[i].ai_family = AF_INET;
+                vetted_ai[i].ai_addrlen = sizeof(sockaddr_in);
+            }
+            vetted_ai[i].ai_socktype = SOCK_STREAM;
+            vetted_ai[i].ai_addr = reinterpret_cast<sockaddr*>(&vetted_sa[i]);
+        }
+        for (auto& a : vetted_ai) if (a.ai_family == AF_INET) order.push_back(&a);
+        for (auto& a : vetted_ai) if (a.ai_family != AF_INET) order.push_back(&a);
+    } else {
+        struct addrinfo hints {};
+        hints.ai_family = AF_UNSPEC;
+        hints.ai_socktype = SOCK_STREAM;
+        char port_str[16];
+        snprintf(port_str, sizeof(port_str), "%d", port);
+
+        int gai = getaddrinfo(host.c_str(), port_str, &hints, &res);
+        if (gai != 0 || !res) {
+            err_out = std::string("DNS failed: ") + gai_strerror(gai);
+            return -1;
+        }
+        for (struct addrinfo* p = res; p; p = p->ai_next) {
+            if (p->ai_family == AF_INET) order.push_back(p);
+        }
+        for (struct addrinfo* p = res; p; p = p->ai_next) {
+            if (p->ai_family != AF_INET) order.push_back(p);
+        }
     }
 
     int last_err = ETIMEDOUT;
@@ -240,7 +279,7 @@ int connect_tcp(const std::string& host,
                     std::chrono::milliseconds(std::clamp(timeout_ms, 500, 30000));
     for (struct addrinfo* p : order) {
         if (aborted(abort_req)) {
-            freeaddrinfo(res);
+            if (res) freeaddrinfo(res);
             err_out = "aborted";
             return -1;
         }
@@ -257,7 +296,7 @@ int connect_tcp(const std::string& host,
 
         int rc = ::connect(fd, p->ai_addr, p->ai_addrlen);
         if (rc == 0) {
-            freeaddrinfo(res);
+            if (res) freeaddrinfo(res);
             return fd;
         }
         if (errno != EINPROGRESS) {
@@ -272,7 +311,7 @@ int connect_tcp(const std::string& host,
             int so_err = 0;
             socklen_t sl = sizeof(so_err);
             if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so_err, &sl) == 0 && so_err == 0) {
-                freeaddrinfo(res);
+                if (res) freeaddrinfo(res);
                 return fd;
             }
             last_err = (so_err != 0) ? so_err : ECONNREFUSED;
@@ -281,7 +320,7 @@ int connect_tcp(const std::string& host,
         }
         ::close(fd);
     }
-    freeaddrinfo(res);
+    if (res) freeaddrinfo(res);
     err_out = std::string("TCP connect failed: ") + strerror(last_err);
     return -1;
 }
@@ -384,7 +423,8 @@ HttpClientResponse perform_single(const HttpClientRequest& req) {
     }
 
     std::string conn_err;
-    int fd = connect_tcp(u.host, u.port, std::max(1000, rem_ms()), req.abort_req, conn_err);
+    int fd = connect_tcp(u.host, u.port, std::max(1000, rem_ms()), req.abort_req, conn_err,
+                       req.forbid_local_destinations);
     if (fd < 0) {
         resp.error = conn_err;
         return resp;
@@ -818,6 +858,15 @@ HttpClientResponse http_perform(const HttpClientRequest& req) {
                 std::string next_url = resolve_redirect_url(base, loc_it->second);
                 if (!next_url.empty()) {
                     ParsedUrl target = parse_url(next_url);
+                    // SSRF: refuse a forbidden redirect target before following it; resolved IPs
+                    // are re-checked in connect_tcp.
+                    if (req.forbid_local_destinations && target.valid &&
+                        ssrf::is_forbidden_host_static(target.host, ssrf::active_environment())) {
+                        HttpClientResponse forbidden;
+                        forbidden.final_url = next_url;
+                        forbidden.error = ssrf::kForbiddenError;
+                        return forbidden;
+                    }
                     const bool same_origin = target.valid && base.valid &&
                         to_lower_ascii(target.scheme) == to_lower_ascii(base.scheme) &&
                         to_lower_ascii(target.host) == to_lower_ascii(base.host) &&

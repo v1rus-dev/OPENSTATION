@@ -17,6 +17,9 @@ struct HttpClientRequest {
     int max_redirects = 5;
     size_t max_body_bytes = 512 * 1024;
     bool verify_tls = true;
+    // SSRF guard (net/ssrf_guard.hpp): refuse loopback, link-local and the station's own addresses,
+    // on every connect and redirect hop. Error is "destination_forbidden". Off for internal clients.
+    bool forbid_local_destinations = false;
     const std::atomic<bool>* abort_req = nullptr;
     std::function<void(size_t)> on_body_progress;
 };
