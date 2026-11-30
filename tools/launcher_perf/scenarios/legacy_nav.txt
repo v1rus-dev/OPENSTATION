@@ -1,0 +1,73 @@
+# Сценарий навигации старого лаунчера: 3 круга по 20 нажатий, без OK и HOME
+# главный -> приложения
+DPAD_DOWN
+DPAD_DOWN
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_LEFT
+DPAD_UP
+BACK
+# -> музыка
+DPAD_LEFT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_RIGHT
+BACK
+# -> настройки
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_UP
+BACK
+# -> главный
+BACK
+# главный -> приложения
+DPAD_DOWN
+DPAD_DOWN
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_LEFT
+DPAD_UP
+BACK
+# -> музыка
+DPAD_LEFT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_RIGHT
+BACK
+# -> настройки
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_UP
+BACK
+# -> главный
+BACK
+# главный -> приложения
+DPAD_DOWN
+DPAD_DOWN
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_LEFT
+DPAD_UP
+BACK
+# -> музыка
+DPAD_LEFT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_RIGHT
+BACK
+# -> настройки
+DPAD_RIGHT
+DPAD_DOWN
+DPAD_DOWN
+DPAD_UP
+DPAD_UP
+BACK
+# -> главный
+BACK

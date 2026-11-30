@@ -1,0 +1,7 @@
+Starting: Intent { cmp=com.openstation.launcher/.MainActivity }
+Status: ok
+Activity: com.openstation.launcher/.MainActivity
+ThisTime: 2657
+TotalTime: 2657
+WaitTime: 2722
+Complete
