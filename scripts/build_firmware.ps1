@@ -9,7 +9,10 @@ param(
     [string]$Version = "1.6.48",
     [string]$Changelog = "Исправлен звук (динамический поиск ALSA AMLAUGESOUND, поддержка TI TAS5825, S32_LE fallback и восстановление audio HAL) и устранены заикания/пропуски фраз ассистента; принудительно добавлен и закреплён Маркет приложений; добавлены 4K-обои/заставки, плагины v2 с DSP Audio Studio и векторные спрайты Liquid Glass.",
     [switch]$Clean,
-    [switch]$RebuildIme
+    [switch]$RebuildIme,
+    # legacy — прежний лаунчер launcher/ (по умолчанию); next — launcher-next/ (подпись release-ключом форка, проверяется ниже)
+    [ValidateSet("legacy", "next")]
+    [string]$Launcher = "legacy"
 )
 
 $ErrorActionPreference = "Stop"
@@ -158,15 +161,31 @@ if ($RebuildIme -or -not (Test-Path $fwImePrebuilt)) {
     $imeSrcPath = $fwImePrebuilt
 }
 
-Push-Location "$RootDir\launcher"
+if ($Launcher -eq "next") {
+    # launcher-next: свой wrapper; release требует OPENSTATION_KEYSTORE_PATH/_PASS и OPENSTATION_KEY_ALIAS/_PASS.
+    $launcherDir = "$RootDir\launcher-next"
+    $launcherGradle = "$launcherDir\gradlew.bat"
+    $launcherApk = "$launcherDir\app\build\outputs\apk\release\app-release.apk"
+} else {
+    $launcherDir = "$RootDir\launcher"
+    $launcherGradle = $gradle
+    $launcherApk = "$RootDir\launcher\app\build\outputs\apk\release\app-release.apk"
+}
+Push-Location $launcherDir
 try {
     if ($Clean) {
-        & $gradle clean assembleRelease --no-daemon --console=plain
+        & $launcherGradle clean assembleRelease --no-daemon --console=plain
     } else {
-        & $gradle assembleRelease --no-daemon --console=plain
+        & $launcherGradle assembleRelease --no-daemon --console=plain
     }
     if ($LASTEXITCODE -ne 0) { throw "OpenStationLauncher Gradle build failed" }
 } finally { Pop-Location }
+
+# Подписант APK: next — отказ при debug-ключе, ключе CI или чужом отпечатке; legacy — только печать и предупреждение.
+$apksigner = Get-ChildItem "$sdkRoot\build-tools\*\apksigner.bat" -ErrorAction SilentlyContinue | Sort-Object FullName -Descending | Select-Object -First 1
+if (-not $apksigner) { throw "apksigner не найден в $sdkRoot\build-tools\*." }
+& python "$RootDir\tools\launcher_build\verify_apk_signer.py" --mode $Launcher --apk $launcherApk --apksigner $apksigner.FullName
+if ($LASTEXITCODE -ne 0) { throw "Проверка подписи OpenStationLauncher.apk не пройдена" }
 
 Write-Host "[4/4] Упаковка firmware/ и генерация manifest.json (SHA-256)..." -ForegroundColor Yellow
 $fwDir = "$RootDir\firmware"
@@ -175,7 +194,7 @@ New-Item -ItemType Directory -Force -Path $fwDir | Out-Null
 $sources = @(
     @{ Key = "daemon";        FileName = "openstationd";            Src = "$buildDir\openstationd" },
     @{ Key = "bootlogod";     FileName = "bootlogod";               Src = "$buildDir\bootlogod" },
-    @{ Key = "launcher";      FileName = "OpenStationLauncher.apk"; Src = "$RootDir\launcher\app\build\outputs\apk\release\app-release.apk" },
+    @{ Key = "launcher";      FileName = "OpenStationLauncher.apk"; Src = $launcherApk },
     @{ Key = "ime";           FileName = "OpenStationIME.apk";      Src = $imeSrcPath },
     @{ Key = "bootanimation"; FileName = "bootanimation.zip";       Src = "$RootDir\firmware\bootanimation.zip" },
     @{ Key = "bootlogo";      FileName = "logo.img";                Src = "$RootDir\firmware\logo.img" }

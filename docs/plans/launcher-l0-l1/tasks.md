@@ -75,7 +75,7 @@
   - AND `./gradlew buildEnvironment` показывает KGP из пинов; `next` ставится в `os28` (чистая установка) и открывает пустой экран-заглушку
 - check: DoD; `git diff --stat -- launcher/` пуст
 
-## T-5 — Подпись, R8, выбор APK прошивкой, CI (AC-102, AC-141)
+## T-5 — Подпись, R8, выбор APK прошивкой, CI (AC-102, AC-141) [done; `release-cert.sha256` — P1]
 - after: T-4; **`ci.yml` — после коммита M1 T-14** (или строго до старта M1 R8)
 - files: `launcher-next/app/build.gradle.kts`, `launcher-next/app/proguard-rules.pro`, `launcher-next/signing/README.md`, `scripts/build_firmware.ps1`, `scripts/deploy.ps1`, `tools/launcher_build/verify_apk_signer.py` + `tests/test_verify_apk_signer.py`, `tools/launcher_build/check_dex.py` + тест (new), `.github/workflows/ci.yml` (новый job `launcher-next`, отдельный коммит)
 - acceptance:

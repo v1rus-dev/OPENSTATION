@@ -32,6 +32,9 @@ param(
     [switch]$SkipBuild,
     [switch]$NoReboot,
     [switch]$Interactive,
+    # legacy — прежний лаунчер launcher/ (по умолчанию); next — launcher-next/ (debug-сборка, без проверки подписи)
+    [ValidateSet("legacy", "next")]
+    [string]$Launcher = "legacy",
     [switch]$KeepWifiAdb
 )
 
@@ -529,7 +532,8 @@ if ($Interactive -and -not $DeviceSerial -and ($Transport -ne "ssh" -or -not $Ss
 $DaemonBin = "$RootDir\daemon\build\openstationd"
 $BootLogodBin = "$RootDir\daemon\build\bootlogod"
 $ImeApk = "$RootDir\ime\app\build\outputs\apk\debug\app-debug.apk"
-$LauncherApk = "$RootDir\launcher\app\build\outputs\apk\debug\app-debug.apk"
+$LauncherDir = if ($Launcher -eq "next") { "$RootDir\launcher-next" } else { "$RootDir\launcher" }
+$LauncherApk = "$LauncherDir\app\build\outputs\apk\debug\app-debug.apk"
 $BootAnimZip = "$RootDir\firmware\bootanimation.zip"
 $BootLogoImg = "$RootDir\firmware\logo.img"
 
@@ -696,8 +700,10 @@ if (-not $SkipBuild) {
     Push-Location "$RootDir\ime"
     try { & $gradle assembleDebug --no-daemon --console=plain } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "OpenStationIME Gradle build failed" }
-    Push-Location "$RootDir\launcher"
-    try { & $gradle assembleDebug --no-daemon --console=plain } finally { Pop-Location }
+    # next — собственный wrapper launcher-next/; legacy — прежний путь
+    $launcherGradle = if ($Launcher -eq "next") { "$LauncherDir\gradlew.bat" } else { $gradle }
+    Push-Location $LauncherDir
+    try { & $launcherGradle assembleDebug --no-daemon --console=plain } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "OpenStationLauncher Gradle build failed" }
 }
 
