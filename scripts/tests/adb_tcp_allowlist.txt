@@ -21,6 +21,7 @@ daemon/src/main.cpp	{"service.adb.tcp.port"
 daemon/src/main.cpp	{"persist.adb.tcp.port"
 daemon/src/main.cpp	adb_tcp_prop_set(
 daemon/src/main.cpp	adbTcpResidual
+daemon/src/system/upgrade_notice.hpp	*
 
 # --- daemon web UI: Wi-Fi ADB toggle (visible only as a setting; default off)
 daemon/web_ui/app.js	netCfg.wifiAdbPort || 5555

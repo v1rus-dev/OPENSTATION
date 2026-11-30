@@ -56,6 +56,20 @@ int main() {
     assert(is_upgrade(true, "1.6.5", "1.6.47"));
     assert(!is_upgrade(true, "1.6.47", "1.6.47"));     // plain restart
     assert(!is_upgrade(true, "1.10.0", "1.6.47"));     // downgrade is not an upgrade
+    {   // T-14 release bump: a station on the last pre-M0 release (1.6.47) is upgraded by 1.6.48 and the
+        // M0 migrations are applied; with the same version they would have been skipped (recorded only).
+        DaemonConfig old;
+        old.ui.last_run_version = "1.6.47";
+        old.wyoming.enabled = true;
+        old.network.wifi_adb_enabled = true;
+        DaemonConfig same = old;
+        assert(!is_upgrade(true, old.ui.last_run_version, "1.6.47"));
+        run_security_migrations(same, false);
+        assert(same.wyoming.enabled && same.network.wifi_adb_enabled);
+        assert(is_upgrade(true, old.ui.last_run_version, "1.6.48"));
+        run_security_migrations(old, true);
+        assert(!old.wyoming.enabled && !old.network.wifi_adb_enabled);
+    }
 
     // --- detect_existing_install ---
     const std::string dir = "/tmp/upgrade_detection_" + std::to_string(getpid());

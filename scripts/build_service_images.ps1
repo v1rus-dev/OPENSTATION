@@ -225,6 +225,11 @@ foreach ($pair in $fwChecks) {
     }
 }
 
+# Release gate (T-14): SIM:0/SHELL:0/ANON:0 marker, no root-shell strings, no test vendor root. A failure
+# (or a check that cannot run) aborts the image build. Run locally only: CI is ubuntu, not PowerShell.
+& $PythonExe "$RootDir\scripts\check_release_binary.py" $DaemonBin
+if ($LASTEXITCODE -ne 0) { throw "Проверка release-бинаря openstationd не пройдена (check_release_binary.py)" }
+
 $RequiredAssets = @(
     @{ Name = "lib/libonnxruntime.so"; Path = "$RootDir\assets\alice\lib\arm64-v8a\libonnxruntime.so"; Mode = 0x1ED },
     @{ Name = "lib/libsherpa-onnx-c-api.so"; Path = "$RootDir\assets\alice\lib\arm64-v8a\libsherpa-onnx-c-api.so"; Mode = 0x1ED },

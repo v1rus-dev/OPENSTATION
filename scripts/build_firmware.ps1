@@ -6,7 +6,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "1.6.47",
+    [string]$Version = "1.6.48",
     [string]$Changelog = "Исправлен звук (динамический поиск ALSA AMLAUGESOUND, поддержка TI TAS5825, S32_LE fallback и восстановление audio HAL) и устранены заикания/пропуски фраз ассистента; принудительно добавлен и закреплён Маркет приложений; добавлены 4K-обои/заставки, плагины v2 с DSP Audio Studio и векторные спрайты Liquid Glass.",
     [switch]$Clean,
     [switch]$RebuildIme
@@ -124,6 +124,18 @@ if ($stripExe) {
         if ($LASTEXITCODE -ne 0) { throw "llvm-strip bootlogod failed" }
     }
 }
+
+# Release gate (T-14): SIM:0/SHELL:0/ANON:0 marker, no root-shell strings, no test vendor root in the stripped
+# openstationd. A failure (or a check that cannot run, e.g. no Python 3) aborts the build. Run locally only:
+# CI is ubuntu, not PowerShell (CI runs the same script from ci.yml).
+$checkPy = $null
+foreach ($cmdName in @("python.exe", "python3.exe", "python", "py.exe")) {
+    $c = Get-Command $cmdName -ErrorAction SilentlyContinue | Where-Object { $_.Source -notmatch 'WindowsApps\\python' } | Select-Object -First 1
+    if ($c) { $checkPy = $c.Source; break }
+}
+if (-not $checkPy) { throw "Python 3 не найден: проверка release-бинаря openstationd не может быть выполнена." }
+& $checkPy "$RootDir\scripts\check_release_binary.py" "$buildDir\openstationd"
+if ($LASTEXITCODE -ne 0) { throw "Проверка release-бинаря openstationd не пройдена (check_release_binary.py)" }
 
 $env:JAVA_HOME = $javaHome
 $env:ANDROID_HOME = $sdkRoot

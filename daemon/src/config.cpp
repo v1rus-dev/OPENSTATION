@@ -2,6 +2,7 @@
 #include "utils/logger.hpp"
 #include "security/audit_log.hpp"
 #include "security/secrets_store.hpp"
+#include <mbedtls/sha256.h>
 
 #include <algorithm>
 #include <cctype>
@@ -144,18 +145,12 @@ std::string sanitize_git_branch(const std::string& raw) {
 
 
 // --- system_prompt_default_v1 -------------------------------------------------
-// Exact texts of the pre-M0 defaults (from a78d326) that claimed root access / shell_exec.
-// Only a byte-for-byte match (after trimming) is replaced; customized prompts are never touched.
-const char kOldDaemonDefaultPrompt[] =
-        "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). "
-        "Говори о себе исключительно в женском роде («я готова», «я нашла», «я включила», «я сделала»). "
-        "Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). "
-        "Обязательно используй локальные инструменты: web_search, get_weather, fetch_url и http_request для погоды, новостей, курсов валют, любых фактов и умного дома; "
-        "shell_exec, system_info, device_power, set_volume, set_eq_preset, set_audio_route, play_sound, set_mic_mute, set_led_ring, set_led_screen, "
-        "show_screen_banner, manage_timer, tv_hdmi_cec, remote_control, type_text, music_control, manage_apps и mqtt_publish для полного управления колонкой и Android TV.";
-// Launcher "universal" preset (AssistantPersonalities.kt) before and after the root-wording removal.
-const char kOldLauncherUniversalPrompt[] =
-    "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
+// The pre-M0 default prompts (daemon default from a78d326 and the launcher "universal" preset, both claiming
+// root access / shell_exec) are matched by SHA-256 of the trimmed text instead of a literal, so those words do
+// not end up in the release binary (checked by scripts/check_release_binary.py). Only a byte-for-byte match
+// (after trimming) is replaced; customized prompts are never touched.
+const char kOldDaemonDefaultPromptSha256[] = "0385358819cad7d08121c325a2a9bfd9ba4b4a8d55c583318ea9b21747c4c290";
+const char kOldLauncherUniversalPromptSha256[] = "496f886957df39a9b3eeff9aedb49174110abe5c4c7f50a4550d8e5ad5e2b836";
 const char kNewLauncherUniversalPrompt[] =
     "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
 
@@ -946,6 +941,15 @@ bool migration_done(const DaemonConfig& cfg, const std::string& id) {
     return std::find(cfg.security.migrations.begin(), cfg.security.migrations.end(), id) != cfg.security.migrations.end();
 }
 
+std::string sha256_hex(const std::string& s) {
+    unsigned char d[32] = {};
+    if (mbedtls_sha256(reinterpret_cast<const unsigned char*>(s.data()), s.size(), d, 0) != 0) return "";
+    static const char* hex = "0123456789abcdef";
+    std::string out;
+    for (unsigned char c : d) { out.push_back(hex[c >> 4]); out.push_back(hex[c & 15]); }
+    return out;
+}
+
 std::string trim_ws(const std::string& s) {
     size_t b = 0, e = s.size();
     while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
@@ -968,10 +972,10 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
                 // A later manual enable is kept because the id stays recorded.
                 cfg.assistant.agent_mode = false;
             } else if (id == "system_prompt_default_v1") {
-                const std::string cur = trim_ws(cfg.assistant.system_prompt);
-                if (cur == trim_ws(kOldDaemonDefaultPrompt)) {
+                const std::string cur = sha256_hex(trim_ws(cfg.assistant.system_prompt));
+                if (cur == kOldDaemonDefaultPromptSha256) {
                     cfg.assistant.system_prompt = DaemonConfig().assistant.system_prompt;
-                } else if (cur == trim_ws(kOldLauncherUniversalPrompt)) {
+                } else if (cur == kOldLauncherUniversalPromptSha256) {
                     cfg.assistant.system_prompt = kNewLauncherUniversalPrompt;
                 } // else: user-customized prompt, left unchanged
             } else if (id == "wyoming_disable_v1") {

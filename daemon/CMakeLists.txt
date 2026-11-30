@@ -226,6 +226,7 @@ if(OPENSTATION_BUILD_TESTS)
             src/security/secrets_store.cpp
             src/security/audit_log.cpp
         )
+        target_link_libraries(${t} PRIVATE mbedcrypto)  # config.cpp: SHA-256 of old default prompts
     endforeach()
     target_compile_definitions(canary_logs_test PRIVATE
         OPENSTATION_TEST_VECTORS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")

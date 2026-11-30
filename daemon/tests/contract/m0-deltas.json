@@ -89,6 +89,16 @@
       "path": "upgradeNotice",
       "ac": "AC-8",
       "note": "T-12a: new top-level status section {pending}; true after an upgrade until POST /api/config {\"ui\":{\"securityNoticeShown\":true}}, false on a fresh install."
+    },
+    {
+      "path": "firmwareVersion",
+      "ac": "AC-3",
+      "note": "T-14: kFirmwareVersion 1.6.47 -> 1.6.48 (release bump; M0 migrations run only on upgrade)."
+    },
+    {
+      "path": "ota.installedVersion",
+      "ac": "AC-3",
+      "note": "T-14: kFirmwareVersion 1.6.47 -> 1.6.48 (release bump; M0 migrations run only on upgrade)."
     }
   ],
   "get_ota_status": [
@@ -101,6 +111,18 @@
       "path": "repoTrusted",
       "ac": "AC-7",
       "note": "T-10: new status field (see get_status ota.repoTrusted)."
+    },
+    {
+      "path": "installedVersion",
+      "ac": "AC-3",
+      "note": "T-14: kFirmwareVersion 1.6.47 -> 1.6.48 (release bump; M0 migrations run only on upgrade)."
+    }
+  ],
+  "get_capabilities": [
+    {
+      "path": "firmwareVersion",
+      "ac": "AC-3",
+      "note": "T-14: kFirmwareVersion 1.6.47 -> 1.6.48 (release bump; M0 migrations run only on upgrade)."
     }
   ]
 }

@@ -312,6 +312,8 @@ Spotify Connect доступен на Станции Макс (arm64). AirPlay 2
    - **Android SDK** (`platforms;android-34`, `build-tools;34.0.0`) + **NDK r26c** (`26.3.11579264`)
    - **CMake 3.22.1+**, **Ninja**, **Gradle 8.5+**, **Python 3**
 
+4. Release-проверка бинаря: `build_firmware.ps1` и `build_service_images.ps1` запускают `scripts/check_release_binary.py` по `openstationd` и прерывают сборку, если маркер `OPENSTATION_BUILD_FLAGS` не `SIM:0;SHELL:0;ANON:0`, найдена запрещённая строка (`shell_exec`, `adb_exec`, `root-доступ`, тестовый корень `openstation-test-vendor`) или проверку нельзя выполнить (нет Python 3). Те же команды CI гоняет на ubuntu для NDK-бинаря; сами PowerShell-скрипты выполняются только локально.
+
 </details>
 
 ---

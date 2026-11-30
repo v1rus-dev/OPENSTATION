@@ -33,6 +33,8 @@ jobs:
           python3 -m unittest discover -s installer -p "test_*.py" -v
           python3 -m unittest discover -s service_flash/tests -p "test_*.py" -v
           python3 -m unittest discover -s plugins/tests -p "test_*.py" -v
+          python3 -m unittest discover -s scripts/tests -p "test_*.py" -v
+          python3 -m unittest discover -s tools/api_baseline/tests -p "test_*.py" -v
 
       - name: Check Web UI JavaScript syntax
         uses: actions/setup-node@v4
@@ -74,6 +76,13 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release \
             -DOPENSTATION_BUILD_TESTS=OFF
           cmake --build daemon/build-ndk -j"$(nproc)"
+
+      # Release gate (T-14): build-flags marker SIM:0;SHELL:0;ANON:0, no root-shell / root-access strings, no
+      # test vendor root. Fails (non-zero) when the file or marker is missing, never skips silently.
+      # PowerShell release scripts (scripts/build_firmware.ps1, build_service_images.ps1) run the same check
+      # but are not exercised here: CI is ubuntu, so they are verified locally only.
+      - name: Check openstationd release binary
+        run: python3 scripts/check_release_binary.py daemon/build-ndk/openstationd
 
   android-apps:
     name: Launcher & IME Gradle checks
