@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
  *
  * Интервалы — как в `launcher/` (`MainActivity.pollRunnable`): [idleIntervalMs] 5 с, [activeIntervalMs] 2 с, пока
  * ассистент не `idle`. Критерии «активности» `launcher/` про музыку и страницу главного (UI) не переносятся.
- * Сверка интервалов с `daemon-contract.md` — после T-2. Потеря связи → [StationState.Disconnected], повтор каждые
+ * Интервалы сверены с `daemon-contract.md` (раздел «Опрос /api/status»: 2 с / 5 с). Потеря связи → [StationState.Disconnected], повтор каждые
  * [retryIntervalMs] (AC-110).
  */
 class StationStateSource(

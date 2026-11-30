@@ -36,3 +36,28 @@ class DaemonEndpoints(
         const val MAX_UDP_COMMAND_BYTES = 64 * 1024
     }
 }
+
+/**
+ * Таймауты соединения/чтения одного пути (мс) — значения таблицы `daemon-contract.md` (по месту вызова в `launcher/`).
+ * Лежат рядом с [DaemonEndpoints]: единственное место таймаутов (AC-104).
+ */
+class CallTimeouts(val connectMs: Int, val readMs: Int) {
+    companion object {
+        /** `/api/status`, `/api/capabilities`, Bluetooth-события. */
+        val STATUS = CallTimeouts(800, 800)
+        /** Короткие команды из `MainActivity` (`httpPostJson`). */
+        val FAST = CallTimeouts(900, 900)
+        val SECOND = CallTimeouts(1_000, 1_000)
+        val PUSH = CallTimeouts(500, 600)
+        val VOLUME_PUSH = CallTimeouts(500, 500)
+        val OTA_STATUS = CallTimeouts(900, 1_200)
+        val MISC_STATUS = CallTimeouts(1_500, 2_000)
+        val MEDIUM_SYMMETRIC = CallTimeouts(3_000, 3_000)
+        val WEATHER = CallTimeouts(2_500, 3_500)
+        /** Общий `httpPostJson` мастера настройки. */
+        val WIZARD = CallTimeouts(2_000, 4_000)
+        val MISC_FLASH = CallTimeouts(2_000, 8_000)
+        val ASSISTANT_TEST = CallTimeouts(2_000, 13_000)
+        val WIFI_ADB = CallTimeouts(900, 20_000)
+    }
+}

@@ -15,7 +15,7 @@ sealed interface StationState {
 
 /**
  * Подмножество `/api/status`, нужное экранам L0–L1 (поля и умолчания — из опроса `MainActivity.pollDaemonStatus`
- * в `launcher/`, заморозка `d82751706b`). Полный перечень полей — после `daemon-contract.md` (T-2).
+ * в `launcher/`, заморозка `d82751706b`). Контракт `daemon-contract.md` перечисляет `/api/status` как «прошивка, config, audio, assistant, music, ota, timers/alarms, miscRepair»; поля music/ota/timers/alarms/miscRepair добавляются вместе с экранами, которым они нужны (L2+).
  */
 data class StationStatus(
     val firmwareVersion: String = "",
