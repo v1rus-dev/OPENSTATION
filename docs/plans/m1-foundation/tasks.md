@@ -80,6 +80,7 @@
   - (AC-9 часть, AC-10 логика, AC-12, AC-13 логика)
 
 ## T-4 — `HttpWsServer`: `IRequestRouter`, три фазы, тестовые счётчики
+- status: done (R2)
 - after: T-3
 - files:
   - `daemon/src/web/http_ws_server.{hpp,cpp}`

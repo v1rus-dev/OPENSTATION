@@ -122,6 +122,7 @@ if(ANDROID)
         src/plugins/plugin_manager.cpp
         src/plugins/dsp_plugin.cpp
         src/web/http_ws_server.cpp
+        src/api/middleware/host_check.cpp
         "${WEB_ASSETS_HDR}"
     )
     add_dependencies(openstationd rc_local_block_gen)
@@ -291,10 +292,11 @@ if(OPENSTATION_BUILD_TESTS)
         openstation_add_test(http_bind_test
             tests/http_bind_test.cpp
             src/web/http_ws_server.cpp
+            src/api/middleware/host_check.cpp
         )
         add_dependencies(http_bind_test web_assets_gen)
         target_include_directories(http_bind_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
-        target_link_libraries(http_bind_test PRIVATE Threads::Threads)
+        target_link_libraries(http_bind_test PRIVATE Threads::Threads mbedcrypto)
 
         # API core (router, middleware chain, predicates): no hw/*, no main.cpp.
         set(OPENSTATION_API_SOURCES
@@ -311,6 +313,18 @@ if(OPENSTATION_BUILD_TESTS)
         endforeach()
         target_compile_definitions(router_dispatch_test PRIVATE
             OPENSTATION_LEGACY_ROUTES_MD="${CMAKE_CURRENT_SOURCE_DIR}/../docs/api/legacy-routes.md")
+
+        # OPENSTATION_TEST_COUNTERS: test-only body-byte counter in http_ws_server.cpp (compiled into this target only;
+        # scripts/check_release_binary.py forbids its marker in release binaries).
+        openstation_add_test(http_server_router_it
+            tests/http_server_router_it.cpp
+            src/web/http_ws_server.cpp
+            ${OPENSTATION_API_SOURCES}
+        )
+        add_dependencies(http_server_router_it web_assets_gen legacy_route_table_gen)
+        target_include_directories(http_server_router_it PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_definitions(http_server_router_it PRIVATE OPENSTATION_TEST_COUNTERS=1)
+        target_link_libraries(http_server_router_it PRIVATE Threads::Threads mbedcrypto)
 
         openstation_add_test(wyoming_handshake_test
             tests/wyoming_handshake_test.cpp

@@ -13,6 +13,7 @@
 
 #include "api/route_context.hpp"
 #include "core/ports.hpp"
+#include "web/http_ws_server.hpp"
 
 namespace openstation::api {
 

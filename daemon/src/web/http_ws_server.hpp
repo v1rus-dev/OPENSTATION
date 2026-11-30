@@ -9,6 +9,8 @@
 #include <thread>
 #include <vector>
 
+#include "api/route_context.hpp"
+
 namespace openstation {
 
 struct HttpRequest {
@@ -21,6 +23,7 @@ struct HttpRequest {
     std::string origin;
     std::string content_type;
     std::string if_none_match;
+    std::string content_sha256;  // X-Content-SHA256 (lowercase hex), checked for body_file routes
 };
 
 struct HttpResponse {
@@ -46,6 +49,26 @@ struct HttpResponse {
     }
 };
 
+// Result of IRequestRouter::on_headers (chain step 1).
+struct RouteDecision {
+    int status = 0;            // != 0: refuse; `response` is sent and the connection is closed (body not read)
+    HttpResponse response;
+    size_t body_limit = 2097152;  // 413 body_too_large when Content-Length exceeds it (before reading the body)
+    bool body_file = false;       // stream the body to a staging file (req.body_file) instead of memory
+    std::shared_ptr<void> state;  // router-private, handed back to on_body
+};
+
+// What HttpWsServer needs from the API layer. The server runs host/origin, the WS upgrade, chunked 501,
+// OPTIONS and static files itself, before the router is asked anything.
+class IRequestRouter {
+public:
+    virtual ~IRequestRouter() = default;
+    // Called for /api/* once the headers (and host/origin) are checked; req.body is empty.
+    virtual RouteDecision on_headers(const HttpRequest& req, const api::RequestMeta& meta) = 0;
+    // Called after the body (or body_file) is complete. May still refuse (e.g. scope by body).
+    virtual HttpResponse on_body(const HttpRequest& req, const api::RequestMeta& meta, RouteDecision& d) = 0;
+};
+
 class HttpWsServer {
 public:
     using ApiHandler = std::function<HttpResponse(const HttpRequest&)>;
@@ -54,7 +77,11 @@ public:
     HttpWsServer() = default;
     ~HttpWsServer();
 
+    // Legacy overload: one lambda for every /api/* route, wrapped in a LegacyLambdaRouter with the pre-router
+    // limits (160 MB body_file for /api/apps/install, 24 MB in memory for /api/bootanim/upload, 2 MB otherwise).
     bool start(int port, ApiHandler api_cb, WsCmdHandler ws_cb);
+    // `router` is not owned and must outlive the server.
+    bool start(int port, IRequestRouter* router, WsCmdHandler ws_cb);
     void stop();
 
     void broadcast_ws_text(const std::string& text);
@@ -63,6 +90,16 @@ public:
 
     // Actual bound endpoint of the listening socket (getsockname). port() resolves port 0 requests.
     int port() const { return port_; }
+
+    // Staging directory of body_file uploads (default: the device path of the pre-router code).
+    void set_upload_dir(std::string dir) { upload_dir_ = std::move(dir); }
+
+#ifdef OPENSTATION_TEST_COUNTERS
+    // Test-only (never in release builds, see scripts/check_release_binary.py): body bytes consumed from sockets
+    // after the headers were parsed. A request refused before its body is read adds 0.
+    static uint64_t test_body_bytes_read();
+    static void test_reset_counters();
+#endif
     std::string listen_address() const;
 
 private:
@@ -86,8 +123,11 @@ private:
     void broadcast_ws_frame(uint8_t opcode, const uint8_t* data, size_t len, bool audio_only);
 
     int port_ = 8080;
-    int listen_fd_ = -1;
-    ApiHandler api_cb_;
+    // atomic: stop() closes it while accept_loop() (another thread) reads it (found by TSan, http_server_router_it)
+    std::atomic<int> listen_fd_{-1};
+    IRequestRouter* router_ = nullptr;
+    std::unique_ptr<IRequestRouter> owned_router_;
+    std::string upload_dir_ = "/data/local/openstation/app_upload_tmp";
     WsCmdHandler ws_cb_;
 
     std::atomic<bool> running_{false};

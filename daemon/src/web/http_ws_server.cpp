@@ -1,4 +1,5 @@
 #include "web/http_ws_server.hpp"
+#include "api/middleware/host_check.hpp"
 #include "utils/logger.hpp"
 #include "web_assets.hpp"
 
@@ -15,6 +16,8 @@
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "mbedtls/sha256.h"
 
 namespace openstation {
 
@@ -115,12 +118,59 @@ const char* status_text(int code) {
         case 405: return "Method Not Allowed";
         case 409: return "Conflict";
         case 413: return "Payload Too Large";
+        case 428: return "Precondition Required";
+        case 429: return "Too Many Requests";
         case 500: return "Internal Server Error";
         default: return "OK";
     }
 }
 
+#ifdef OPENSTATION_TEST_COUNTERS
+// Marker for scripts/check_release_binary.py: a release binary must not contain it.
+__attribute__((used)) const char kTestCountersMarker[] = "openstation-test-counters";
+std::atomic<uint64_t> g_body_bytes_read{0};
+inline void count_body_bytes(size_t n) { g_body_bytes_read.fetch_add(n, std::memory_order_relaxed); }
+#else
+inline void count_body_bytes(size_t) {}
+#endif
+
+// Pre-router behavior behind the legacy start(port, ApiHandler, ws_cb) overload: every /api/* request goes to
+// one lambda, no scope/auth, with the old body limits.
+class LegacyLambdaRouter : public IRequestRouter {
+public:
+    explicit LegacyLambdaRouter(HttpWsServer::ApiHandler cb) : cb_(std::move(cb)) {}
+    RouteDecision on_headers(const HttpRequest& req, const api::RequestMeta&) override {
+        RouteDecision d;
+        if (req.path == "/api/apps/install") {
+            d.body_limit = 160ULL * 1024ULL * 1024ULL;
+            d.body_file = true;
+        } else if (req.path == "/api/bootanim/upload") {
+            d.body_limit = 24ULL * 1024ULL * 1024ULL;
+        }
+        return d;
+    }
+    HttpResponse on_body(const HttpRequest& req, const api::RequestMeta&, RouteDecision&) override { return cb_(req); }
+
+private:
+    HttpWsServer::ApiHandler cb_;
+};
+
+std::string hex_lower(const unsigned char* d, size_t n) {
+    static const char* kHex = "0123456789abcdef";
+    std::string s;
+    for (size_t i = 0; i < n; ++i) {
+        s.push_back(kHex[d[i] >> 4]);
+        s.push_back(kHex[d[i] & 15]);
+    }
+    return s;
+}
+
 } // namespace
+
+#ifdef OPENSTATION_TEST_COUNTERS
+uint64_t HttpWsServer::test_body_bytes_read() { return g_body_bytes_read.load(std::memory_order_relaxed); }
+void HttpWsServer::test_reset_counters() { g_body_bytes_read.store(0, std::memory_order_relaxed); }
+#endif
 
 HttpWsServer::~HttpWsServer() {
     stop();
@@ -128,8 +178,14 @@ HttpWsServer::~HttpWsServer() {
 
 bool HttpWsServer::start(int port, ApiHandler api_cb, WsCmdHandler ws_cb) {
     if (running_.load()) stop();
+    owned_router_ = std::make_unique<LegacyLambdaRouter>(std::move(api_cb));
+    return start(port, owned_router_.get(), std::move(ws_cb));
+}
+
+bool HttpWsServer::start(int port, IRequestRouter* router, WsCmdHandler ws_cb) {
+    if (running_.load()) stop();
     port_ = port;
-    api_cb_ = std::move(api_cb);
+    router_ = router;
     ws_cb_ = std::move(ws_cb);
 
     listen_fd_ = socket(AF_INET, SOCK_STREAM, 0);
@@ -145,7 +201,7 @@ bool HttpWsServer::start(int port, ApiHandler api_cb, WsCmdHandler ws_cb) {
     // M0 AC-5: loopback only. LAN clients reach the API through the authenticated listener (later M0 tasks).
     addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     addr.sin_port = htons(static_cast<uint16_t>(port_));
-    if (bind(listen_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
+    if (::bind(listen_fd_, reinterpret_cast<struct sockaddr*>(&addr), sizeof(addr)) < 0) {
         LOGE("HttpServer", "bind(:%d) failed: %s", port_, strerror(errno));
         ::close(listen_fd_);
         listen_fd_ = -1;
@@ -184,10 +240,9 @@ std::string HttpWsServer::listen_address() const {
 
 void HttpWsServer::stop() {
     running_.store(false);
-    if (listen_fd_ >= 0) {
-        shutdown(listen_fd_, SHUT_RDWR);
-        ::close(listen_fd_);
-        listen_fd_ = -1;
+    if (const int lfd = listen_fd_.exchange(-1); lfd >= 0) {
+        shutdown(lfd, SHUT_RDWR);
+        ::close(lfd);
     }
     if (accept_thread_.joinable()) accept_thread_.join();
     {
@@ -481,6 +536,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     std::string ws_key;
     std::string ws_protocol;
     std::string sec_fetch_site;
+    std::string authorization;
     size_t pos = line_end == std::string::npos ? hdr_block.size() : line_end + 2;
     while (pos < hdr_block.size()) {
         size_t next = hdr_block.find("\r\n", pos);
@@ -508,6 +564,11 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
                 req.content_type = v;
             } else if (k == "if-none-match") {
                 req.if_none_match = v;
+            } else if (k == "authorization") {
+                authorization = v;
+            } else if (k == "x-content-sha256") {
+                for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                req.content_sha256 = v;
             } else if (k == "upgrade") {
                 for (char& c : v) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 if (v.find("websocket") != std::string::npos) is_ws = true;
@@ -536,33 +597,39 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
         }
     };
 
-    // Host/Origin check (M0 AC-13 host_check, loopback listener): blocks DNS rebinding and cross-site
-    // requests from a browser on this device. Runs before the WS upgrade and before any route.
+    // Everything the router chain needs beyond HttpRequest. The peer of a loopback-only listener is loopback.
+    api::RequestMeta meta;
+    meta.listener = api::Listener::loopback;
+    meta.listen_port = port_;
+    meta.peer_ip = "127.0.0.1";
+    meta.http10 = req_line.size() >= 8 && req_line.compare(req_line.size() - 8, 8, "HTTP/1.0") == 0;
+    meta.sec_fetch_site = sec_fetch_site;
+    meta.authorization = authorization;
+
+    // Refused before the body is read: answer, then close without resetting the peer's unread upload
+    // (a plain close() with unread data sends RST and the client may never see the response).
+    auto refuse = [&](const HttpResponse& r) {
+        write_http_response(r);
+        if (!is_chunked && content_length <= leftover.size()) return;  // nothing of the request is left unread
+        ::shutdown(cfd, SHUT_WR);
+        const auto dl = std::chrono::steady_clock::now() + std::chrono::milliseconds(250);
+        size_t drained = 0;
+        char sink[4096];
+        while (drained < 262144 && running_.load()) {
+            ssize_t n = recv_with_deadline(sink, sizeof(sink), dl);
+            if (n <= 0) break;
+            drained += static_cast<size_t>(n);
+        }
+    };
+
+    // Host/Origin check (M0 AC-13 host_check, loopback listener): blocks DNS rebinding and cross-site requests
+    // from a browser on this device. INVARIANT: runs for EVERY request right after the headers, before the WS
+    // upgrade, chunked 501, OPTIONS, static files and the router (api/middleware/host_check.hpp).
     {
-        const bool http10 = req_line.size() >= 8 && req_line.compare(req_line.size() - 8, 8, "HTTP/1.0") == 0;
-        auto lower = [](std::string x) {
-            for (char& c : x) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-            return x;
-        };
-        const std::string pt = std::to_string(port_);
-        const std::string host = lower(req.host);
-        const std::string origin = lower(req.origin);
-        bool host_ok = host == "127.0.0.1:" + pt || host == "localhost:" + pt;
-        // The spotter sends HTTP/1.0 with a bare "Host: 127.0.0.1" (no port) or no Host at all; a browser
-        // sends a portless Host only for port 80, so this is not a DNS-rebinding hole for port 8080.
-        if (http10 && (req.host.empty() || host == "127.0.0.1" || host == "localhost")) host_ok = true;
-        if (req.host.empty() && !http10) {
-            write_http_response(HttpResponse::json("{\"error\":\"bad_request\"}", 400));
-            return;
-        }
-        if (!host_ok) {
-            write_http_response(HttpResponse::json("{\"error\":\"host_forbidden\"}", 403));
-            return;
-        }
-        const bool origin_ok = req.origin.empty() || origin == "http://127.0.0.1:" + pt ||
-                               origin == "http://localhost:" + pt;
-        if (!origin_ok || lower(sec_fetch_site) == "cross-site") {
-            write_http_response(HttpResponse::json("{\"error\":\"origin_forbidden\"}", 403));
+        const auto hd = api::host_origin_decision({port_, meta.http10, req.host, req.origin, sec_fetch_site});
+        if (hd != api::HostOriginResult::ok) {
+            refuse(HttpResponse::json(std::string("{\"error\":\"") + api::host_origin_code(hd) + "\"}",
+                                      api::host_origin_status(hd)));
             return;
         }
     }
@@ -683,38 +750,72 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     }
 
     if (is_chunked) {
-        write_http_response(HttpResponse::json("{\"error\":\"chunked transfer-encoding not supported\"}", 501));
+        refuse(HttpResponse::json("{\"error\":\"chunked transfer-encoding not supported\"}", 501));
         return;
     }
 
-    // Read remaining HTTP POST body with bounded reserve / temp-file streaming
-    const size_t max_body = (req.path == "/api/apps/install")
-                                ? (160ULL * 1024ULL * 1024ULL)
-                                : ((req.path == "/api/bootanim/upload")
-                                       ? (24ULL * 1024ULL * 1024ULL)
-                                       : 2097152ULL);
+    // OPTIONS: 204 without CORS headers (the UI is same-origin), answered before any body is read.
+    if (req.method == "OPTIONS") {
+        HttpResponse r;
+        r.status = 204;
+        refuse(r);
+        return;
+    }
+
+    // Static Web UI (everything that is not /api/*), also without reading a body.
+    if (req.path.rfind("/api/", 0) != 0 || !router_) {
+        HttpResponse resp;
+        const auto* asset = web_assets::find(req.path);
+        if (asset) {
+            resp.etag = asset->etag ? asset->etag : "";
+            resp.cache_control = "public, max-age=300, must-revalidate";
+            resp.content_type = asset->mime;
+            if (!req.if_none_match.empty() && !resp.etag.empty() && req.if_none_match == resp.etag) {
+                resp.status = 304;
+            } else {
+                resp.status = 200;
+                resp.body.assign(asset->data, asset->data + asset->size);
+            }
+        } else {
+            resp = HttpResponse::json("{\"error\":\"not found\"}", 404);
+        }
+        refuse(resp);
+        return;
+    }
+
+    // Chain step 1 (route, auth, coarse scope) from the headers alone; a refusal never reads the body.
+    RouteDecision route = router_->on_headers(req, meta);
+    if (route.status != 0) {
+        refuse(route.response);
+        return;
+    }
+    const size_t max_body = route.body_limit;
     if (content_length > max_body) {
-        char ebuf[96];
-        snprintf(ebuf, sizeof(ebuf), "{\"error\":\"file too large (max %llu MB)\"}", max_body / (1024ULL * 1024ULL));
-        write_http_response(HttpResponse::json(ebuf, 413));
+        refuse(HttpResponse::json("{\"error\":\"body_too_large\"}", 413));
         return;
     }
 
     const auto body_deadline = std::chrono::steady_clock::now() +
                                std::chrono::seconds(content_length > 262144 ? 120 : 15);
     if (leftover.size() > content_length) leftover.resize(content_length);
+    count_body_bytes(leftover.size());
 
-    if (req.path == "/api/apps/install" && content_length > 0) {
+    if (route.body_file && content_length > 0) {
         static std::atomic<uint64_t> upload_seq{0};
-        ::mkdir("/data/local/openstation/app_upload_tmp", 0755);
-        std::string ufile = "/data/local/openstation/app_upload_tmp/upload_" +
-                            std::to_string(upload_seq.fetch_add(1) + 1) + ".apk";
+        ::mkdir(upload_dir_.c_str(), 0755);
+        std::string ufile = upload_dir_ + "/upload_" + std::to_string(upload_seq.fetch_add(1) + 1) + ".apk";
         FILE* fp = ::fopen(ufile.c_str(), "wb");
         if (!fp) {
             write_http_response(HttpResponse::json("{\"ok\":false,\"error\":\"failed to open upload staging file\"}", 500));
             return;
         }
         guard.upload_tmp_file = ufile;
+        // X-Content-SHA256: hash while streaming; a mismatch deletes the staging file (Guard) and answers 400.
+        const bool want_hash = !req.content_sha256.empty();
+        mbedtls_sha256_context sha;
+        mbedtls_sha256_init(&sha);
+        if (want_hash) mbedtls_sha256_starts(&sha, 0);
+        struct ShaFree { mbedtls_sha256_context* c; ~ShaFree() { mbedtls_sha256_free(c); } } sha_free{&sha};
         size_t written = 0;
         if (!leftover.empty()) {
             if (::fwrite(leftover.data(), 1, leftover.size(), fp) != leftover.size()) {
@@ -722,6 +823,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
                 write_http_response(HttpResponse::json("{\"ok\":false,\"error\":\"disk write failed\"}", 500));
                 return;
             }
+            if (want_hash) mbedtls_sha256_update(&sha, reinterpret_cast<const unsigned char*>(leftover.data()), leftover.size());
             written += leftover.size();
             leftover.clear();
         }
@@ -733,10 +835,12 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
             ssize_t n = recv_with_deadline(io_buf.data(), want, body_deadline);
             if (n == -2) { io_timeout = true; break; }
             if (n <= 0) { io_err = true; break; }
+            count_body_bytes(static_cast<size_t>(n));
             if (::fwrite(io_buf.data(), 1, static_cast<size_t>(n), fp) != static_cast<size_t>(n)) {
                 io_err = true;
                 break;
             }
+            if (want_hash) mbedtls_sha256_update(&sha, reinterpret_cast<const unsigned char*>(io_buf.data()), static_cast<size_t>(n));
             written += static_cast<size_t>(n);
         }
         ::fflush(fp);
@@ -749,6 +853,14 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
         if (io_err || written != content_length) {
             write_http_response(HttpResponse::json("{\"ok\":false,\"error\":\"incomplete request body\"}", 400));
             return;
+        }
+        if (want_hash) {
+            unsigned char digest[32];
+            mbedtls_sha256_finish(&sha, digest);
+            if (hex_lower(digest, sizeof(digest)) != req.content_sha256) {
+                write_http_response(HttpResponse::json("{\"error\":\"body_hash_mismatch\"}", 400));
+                return;
+            }
         }
         req.body_file = ufile;
     } else {
@@ -764,6 +876,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
             ssize_t n = recv_with_deadline(dst_ptr, std::min(dst_cap, content_length - req.body.size()), body_deadline);
             if (n == -2) { io_timeout = true; break; }
             if (n <= 0) break;
+            count_body_bytes(static_cast<size_t>(n));
             req.body.append(dst_ptr, static_cast<size_t>(n));
         }
         if (io_timeout) {
@@ -776,29 +889,9 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
         }
     }
 
-    HttpResponse resp;
-    if (req.method == "OPTIONS") {
-        resp.status = 204;
-    } else if (req.path.rfind("/api/", 0) == 0 && api_cb_) {
-        resp = api_cb_(req);
-    } else {
-        const auto* asset = web_assets::find(req.path);
-        if (asset) {
-            resp.etag = asset->etag ? asset->etag : "";
-            resp.cache_control = "public, max-age=300, must-revalidate";
-            resp.content_type = asset->mime;
-            if (!req.if_none_match.empty() && !resp.etag.empty() && req.if_none_match == resp.etag) {
-                resp.status = 304;
-            } else {
-                resp.status = 200;
-                resp.body.assign(asset->data, asset->data + asset->size);
-            }
-        } else {
-            resp = HttpResponse::json("{\"error\":\"not found\"}", 404);
-        }
-    }
-
-    write_http_response(resp);
+    // Chain step 3 (fine scope by the body, step-up, handler).
+    meta.body_ready = true;
+    write_http_response(router_->on_body(req, meta, route));
 }
 
 } // namespace openstation

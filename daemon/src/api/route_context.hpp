@@ -6,8 +6,6 @@
 #include <cstdint>
 #include <string>
 
-#include "web/http_ws_server.hpp"
-
 namespace openstation::api {
 
 // A token carries a set of scopes; a route requires "any of" a set (e.g. assistant/trigger: control,spotter).

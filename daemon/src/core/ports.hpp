@@ -8,6 +8,7 @@
 #include <string>
 
 #include "api/route_context.hpp"
+#include "web/http_ws_server.hpp"
 
 namespace openstation {
 

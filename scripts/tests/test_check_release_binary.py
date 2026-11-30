@@ -53,6 +53,11 @@ class CheckTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("openstation-test-vendor", r.stderr)
 
+    def test_test_counters_marker_fails(self):  # binary built with OPENSTATION_TEST_COUNTERS
+        r = run(OK + b"openstation-test-counters\x00")
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("openstation-test-counters", r.stderr)
+
     def test_cannot_run_fails_not_skips(self):
         self.assertNotEqual(run(path="/nonexistent/openstationd").returncode, 0)
         self.assertNotEqual(run(b"").returncode, 0)  # empty file

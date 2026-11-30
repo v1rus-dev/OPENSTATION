@@ -22,6 +22,8 @@ FORBIDDEN = [
     "полный ADB и root-доступ",
     "root-доступ",
     "openstation-test-vendor",
+    # Marker of OPENSTATION_TEST_COUNTERS (test-only body-byte counter in http_ws_server.cpp, M1 T-4).
+    "openstation-test-counters",
 ]
 
 
