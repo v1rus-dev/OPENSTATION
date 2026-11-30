@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Проверка матрицы паритета (AC-142): docs/plans/tv-launcher-rewrite/parity.md.
 
-1. Статус каждой строки — сохранена / перенесена / убрана.
+1. Статус каждой строки — сохранена / перенесена / убрана / отложена (отложена — по решению владельца, вне L1–L5).
 2. Каждый раздел `###` инвентаря docs/capabilities/10-ux-inventory-tv.md (часть + номер, «A3») упомянут в колонке
    «Источник» либо в строке «Служебные:».
 3. Множество функций со статусом «убрана» в разделе «Убранные функции» совпадает со строками таблицы «Убранные функции»
@@ -19,7 +19,7 @@ PARITY = "docs/plans/tv-launcher-rewrite/parity.md"
 CONTRACT = "docs/plans/tv-launcher-rewrite/daemon-contract.md"
 INVENTORY = "docs/capabilities/10-ux-inventory-tv.md"
 SPEC = "docs/specs/2026-11-30-tv-launcher-rewrite.md"
-STATUSES = {"сохранена", "перенесена", "убрана"}
+STATUSES = {"сохранена", "перенесена", "убрана", "отложена"}
 REMOVED_HEADING = "Убранные функции"
 
 

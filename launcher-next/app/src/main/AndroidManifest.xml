@@ -39,10 +39,6 @@
             android:exported="true"
             android:targetActivity=".MainActivity" />
         <activity-alias
-            android:name=".MarketActivity"
-            android:exported="true"
-            android:targetActivity=".MainActivity" />
-        <activity-alias
             android:name=".RemoteSetupActivity"
             android:exported="true"
             android:targetActivity=".MainActivity" />
