@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# M1 emulator e2e: skeleton (T-2). Later tasks append their checks in the numbered sections below
-# (T-5 router chain, T-9 /api/v1/info, T-12a/b WS, T-13 audio priorities, T-14 closing run).
+# M1 emulator e2e (AC-9..AC-19): numbered sections below - 1 router chain (T-5..T-8), 2 /api/v1/info (T-9),
+# 3 event bus / legacy /ws (T-12a/b, T-14), 4 thread names / audio priorities / xruns (T-13), then the contract replay.
 #
 #   tools/api_baseline/m1_e2e.sh --daemon <x86_64 SIM ALLOW_ANON_LOOPBACK=ON openstationd> [--expect-anon 0|1] [--skip-perf]
 #
+# For --expect-anon 1 (default) the daemon MUST be built with -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON (recipe: header of m0_e2e.sh).
 # Prerequisite: tools/api_baseline/m0_e2e.sh --daemon <same binary> --expect-anon 1 --skip-perf is green (it installs the
 # binary and leaves the emulator in the fresh-install state this script replays against). Needs one running emulator
 # with adb root, python3, curl. Exit code 0 = every check passed.
@@ -164,6 +165,38 @@ t = [x[2] for x in m if x[1] == "telemetry"]
 print(len(t) >= 3, sorted(t[0]) if t else None, "bus" in t[0]["data"] if t else None)
 ' "$FORWARD" 2>&1 | tail -1)"
 eq "/ws: >= 3 telemetry messages in 3 s, {data,type}, data.bus present" "$WSOUT" "True ['data', 'type'] True"
+# AC-16: 8 legacy clients, one of them stops reading. The daemon must drop that client (its connection leaves ESTABLISHED
+# on the station side) while the other 7 keep receiving and the HTTP API keeps answering. Telemetry is ~50 KB/s and the
+# adb forward buffers ~3 MB before back-pressure reaches the daemon, so the window is up to 150 s.
+echo "   8 legacy /ws clients, 1 stalled (up to 150 s)"
+STALL="$(cd "$REPO" && python3 -I -c '
+import base64, os, socket, subprocess, sys, time, urllib.request
+sys.path.insert(0, ".")
+from tools.api_baseline import ws_capture as wc
+port = int(sys.argv[1])
+def established():
+    out = subprocess.run(["adb", "shell", "cat /proc/net/tcp"], capture_output=True, text=True).stdout
+    return sum(1 for l in out.splitlines()[1:] if len(l.split()) > 3 and l.split()[1].endswith(":1F90") and l.split()[3] == "01")
+good = [wc.WsReader("127.0.0.1:%d" % port) for _ in range(7)]
+for g in good: g.start()
+s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024); s.connect(("127.0.0.1", port))
+key = base64.b64encode(os.urandom(16)).decode()
+s.sendall(("GET /ws HTTP/1.1\r\nHost: %s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (wc.cap.HOST_HEADER, key)).encode())
+time.sleep(3)
+before = established()
+dropped, api_ok, t0 = False, True, time.time()
+while time.time() - t0 < 150 and not dropped:
+    time.sleep(5)
+    req = urllib.request.Request("http://127.0.0.1:%d/api/status" % port, headers={"Host": "127.0.0.1:8080"})
+    try: api_ok = api_ok and urllib.request.urlopen(req, timeout=5).status == 200
+    except Exception: api_ok = False
+    dropped = established() < before
+n = min(len(g.messages()) for g in good)
+for g in good: g.close()
+s.close()
+print(before >= 8, dropped, api_ok, n >= 100)
+' "$FORWARD" 2>&1 | tail -1)"
+eq "legacy /ws: >= 8 connections, stalled one dropped, API answers, 7 others keep receiving" "$STALL" "True True True True"
 # ---------------------------------------------------------------- 4. audio thread priorities (T-13)
 echo "== 4. thread names / audio priorities / xruns (T-13)"
 DPID="$(sh_ pidof openstationd | awk '{print $1}')"
@@ -192,6 +225,14 @@ for i in $(seq 1 90); do [ "$(api /api/status | jget 'd["uptimeSec"] >= 65')" = 
 sleep 5
 (cd "$REPO" && python3 -m tools.api_baseline.replay --deltas daemon/tests/contract/m0-deltas.json --deltas daemon/tests/contract/m1-deltas.json)
 [ $? -eq 0 ] && ok "replay --deltas m0-deltas.json --deltas m1-deltas.json: 0 differences" || bad "replay with M0+M1 deltas"
+# WS comparison with the T-2 baseline (telemetry masks data.assistant.lastError, see ws-normalize.json). Runs after the
+# replay because the triggers leave a trace in the daemon state (assistant.lastError, lastWeather).
+echo "== legacy /ws baseline comparison (ws_capture --check-against, ~75 s)"
+WSDIR="$(mktemp -d)"
+(cd "$REPO" && python3 -m tools.api_baseline.ws_capture --target "127.0.0.1:$FORWARD" --out "$WSDIR" \
+    --check-against daemon/tests/contract/ws-baseline --deltas daemon/tests/contract/m0-deltas.json --deltas daemon/tests/contract/m1-deltas.json)
+[ $? -eq 0 ] && ok "ws_capture --check-against ws-baseline (+ m0/m1 deltas): 0 differences" || bad "ws_capture --check-against ws-baseline"
+rm -rf "$WSDIR"
 
 echo
 echo "m1_e2e: $PASSES passed, $FAILS failed"

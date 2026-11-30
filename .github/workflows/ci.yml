@@ -45,6 +45,46 @@ jobs:
             node --check "$f"
           done
 
+  daemon-tsan-and-rules:
+    name: CTest (TSan, concurrency suite) and source rules
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # M1 (T-14) source rules. Violations fail the job; a missing file is a failure too, never a skip.
+      - name: Source rules (AC-9, AC-16, layering)
+        run: |
+          set -u
+          fail=0
+          # AC-9: no route is matched by `req.path ==` in main.cpp (all routes go through the router table).
+          if grep -n 'req\.path ==' daemon/src/main.cpp; then echo "AC-9: req.path == found in main.cpp" >&2; fail=1; fi
+          # AC-16: broadcast_ws_text no longer exists outside the bus adapter (web/ws_bus_adapter.*).
+          if grep -rn 'broadcast_ws_text' daemon/src | grep -v '^daemon/src/web/ws_bus_adapter\.'; then
+            echo "AC-16: broadcast_ws_text used outside ws_bus_adapter" >&2; fail=1
+          fi
+          # Layering: core/ and the router/middleware layer of api/ stay host-buildable (no hw/* includes).
+          # api/legacy/*_deps.hpp + *_routes.cpp are the main.cpp-extracted handlers and legitimately take hw types.
+          if grep -rn '#include "hw/' daemon/src/core daemon/src/api --include='*.hpp' --include='*.cpp' | grep -v '^daemon/src/api/legacy/'; then
+            echo "layering: core/ or api/ (outside api/legacy) includes hw/*" >&2; fail=1
+          fi
+          exit $fail
+
+      - name: Configure and build the TSan suite
+        run: |
+          cmake -S daemon -B daemon/build-tsan \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DOPENSTATION_BUILD_TESTS=ON \
+            -DOPENSTATION_ENABLE_TSAN=ON
+          cmake --build daemon/build-tsan -j"$(nproc)"
+
+      # ws_stalled_client_it runs in correctness mode under TSan (OPENSTATION_STALLED_IT_CORRECTNESS, no p99 thresholds).
+      - name: Run the concurrency tests under TSan
+        env:
+          TSAN_OPTIONS: halt_on_error=1
+        run: >
+          ctest --test-dir daemon/build-tsan --output-on-failure
+          -R '^(event_bus_test|ws_queue_test|mpsc_ring_test|thread_priority_test|http_server_router_it|ws_legacy_adapter_it|ws_stalled_client_it|legacy_chain_it|http_bind_test|router_dispatch_test|three_step_dispatch_test)$'
+
   openapi-lint:
     name: OpenAPI lint and route check
     runs-on: ubuntu-latest

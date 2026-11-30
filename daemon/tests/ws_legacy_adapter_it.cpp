@@ -88,7 +88,9 @@ void test_baseline_golden(HttpWsServer& server, core::EventBus& bus) {
                           {"assistant_event.error.json", Topic::Assistant}};
     WsTestClient cl;
     assert(cl.connect_to(server.port()));
-    assert(wait_for([&] { return server.ws_client_count() == 1; }));
+    // main() keeps its own connected client alive during this test: wait for both, otherwise the event below can be
+    // published before `cl` is registered and be lost (flaky under CPU load).
+    assert(wait_for([&] { return server.ws_client_count() == 2; }));
     for (const Case& c : cases) {
         const json::Value msg = load_sample(c.file);
         const std::string expected = msg.dump(-1);

@@ -1,10 +1,11 @@
 {
- "_doc": "Normalisation and coverage of the legacy /ws baseline (tools/api_baseline/ws_capture.py). `inherit`: the `data` payload is masked with the HTTP patterns (volatile + per_route) of normalize.json for the named route_id, prefixed with `data.`. `per_type`: extra patterns over the whole message (same path syntax as normalize.json). `expected_types`: every type must be captured or listed under `untriggerable` with the reason; T-12a writes a host golden test of the adapter for each untriggerable type.",
+ "_doc": "Normalisation and coverage of the legacy /ws baseline (tools/api_baseline/ws_capture.py). `inherit`: the `data` payload is masked with the HTTP patterns (volatile + per_route) of normalize.json for the named route_id, prefixed with `data.`. `per_type`: extra patterns over the whole message (same path syntax as normalize.json). `telemetry` masks data.assistant.lastError: its value is the error left by an earlier assistant trigger (the T-2 baseline was taken after one), i.e. daemon history rather than bus behaviour; the key is still compared and the error text itself stays covered by the assistant_event.error sample. `expected_types`: every type must be captured or listed under `untriggerable` with the reason; T-12a writes a host golden test of the adapter for each untriggerable type.",
  "inherit": {
   "telemetry": "get_status",
   "ota": "get_ota_status"
  },
  "per_type": {
+  "telemetry": ["data.assistant.lastError"],
   "log": ["line"],
   "weather_event": ["data.*"],
   "timer_fired": ["id"],

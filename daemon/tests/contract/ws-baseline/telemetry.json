@@ -9,7 +9,7 @@
     "enabled": true,
     "hasApiKey": false,
     "history": [],
-    "lastError": "Gemini API ключ не задан",
+    "lastError": "<volatile>",
     "lastModelText": "",
     "lastTrigger": "",
     "lastUserText": "",

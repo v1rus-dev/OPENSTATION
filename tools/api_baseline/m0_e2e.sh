@@ -3,13 +3,14 @@
 #
 #   tools/api_baseline/m0_e2e.sh --daemon <x86_64 SIM openstationd> [--expect-anon 0|1] [--skip-perf] [--perf-runs N] [--perf-cpu-secs S]
 #
-# --expect-anon N: the build flags must report ANON:N / ALLOW_ANON_LOOPBACK=N (default 0; M1 dev builds use 1).
+# --expect-anon N: the build flags must report ANON:N / ALLOW_ANON_LOOPBACK=N (default 0; M1 dev/emulator builds MUST be built
+# with -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON and use 1 - otherwise the launcher/web UI get 401 until M3; release recipes omit the flag).
 #
 # Needs: one running emulator (adb, root, ro.kernel.qemu=1), python3, curl, strings, git, and the Android NDK
 # (ANDROID_NDK_HOME, or $ANDROID_HOME/ndk/*) for the tiny mDNS listener the script builds itself.
 # Build the daemon: cmake -S daemon -B <dir> -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
 #   -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
-#   -DOPENSTATION_SIM=ON && cmake --build <dir> --target openstationd
+#   -DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON && cmake --build <dir> --target openstationd
 #
 # DESTRUCTIVE for the emulator station: replaces /data/local/openstation/openstationd (the previous binary is
 # kept as openstationd.m0e2e.bak), rewrites config.json/secrets.json/audit.log, sets adb tcp props, installs and
