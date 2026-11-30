@@ -55,14 +55,22 @@ std::string ws(int port, const std::string& extra) {
                                  "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n" +
                                  extra + "\r\n");
 }
+
+// Accepts every /api/* request (no auth: this test is about the bind address and host/origin).
+class CountingRouter : public IRequestRouter {
+public:
+    RouteDecision on_headers(const HttpRequest&, const api::RequestMeta&) override { return {}; }
+    HttpResponse on_body(const HttpRequest&, const api::RequestMeta&, RouteDecision&) override {
+        g_api_calls.fetch_add(1);
+        return HttpResponse::json("{\"ok\":true}");
+    }
+};
 } // namespace
 
 int main() {
     HttpWsServer server;
-    assert(server.start(0, [&](const HttpRequest&) {
-        g_api_calls.fetch_add(1);
-        return HttpResponse::json("{\"ok\":true}");
-    }, [](const std::string&) {}));
+    CountingRouter router;
+    assert(server.start(0, &router, [](const std::string&) {}));
 
     // Bind address: asked of the server socket itself (getsockname), not probed from outside.
     assert(server.listen_address() == "127.0.0.1");

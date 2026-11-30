@@ -122,10 +122,14 @@ if(ANDROID)
         src/plugins/plugin_manager.cpp
         src/plugins/dsp_plugin.cpp
         src/web/http_ws_server.cpp
+        src/api/router.cpp
+        src/api/scope_predicates.cpp
         src/api/middleware/host_check.cpp
+        src/api/middleware/auth.cpp
+        src/api/middleware/scope.cpp
         "${WEB_ASSETS_HDR}"
     )
-    add_dependencies(openstationd rc_local_block_gen)
+    add_dependencies(openstationd rc_local_block_gen legacy_route_table_gen)
 
     target_include_directories(openstationd PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -325,6 +329,16 @@ if(OPENSTATION_BUILD_TESTS)
         target_include_directories(http_server_router_it PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_compile_definitions(http_server_router_it PRIVATE OPENSTATION_TEST_COUNTERS=1)
         target_link_libraries(http_server_router_it PRIVATE Threads::Threads mbedcrypto)
+
+        openstation_add_test(legacy_chain_it
+            tests/legacy_chain_it.cpp
+            src/web/http_ws_server.cpp
+            ${OPENSTATION_API_SOURCES}
+        )
+        add_dependencies(legacy_chain_it web_assets_gen legacy_route_table_gen)
+        target_include_directories(legacy_chain_it PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_compile_definitions(legacy_chain_it PRIVATE OPENSTATION_TEST_COUNTERS=1)
+        target_link_libraries(legacy_chain_it PRIVATE Threads::Threads mbedcrypto)
 
         openstation_add_test(wyoming_handshake_test
             tests/wyoming_handshake_test.cpp

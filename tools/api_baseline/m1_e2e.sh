@@ -45,14 +45,56 @@ for tool in python3 curl; do command -v "$tool" >/dev/null || { echo "missing ho
 adb forward tcp:$FORWARD tcp:8080 >/dev/null
 FLAGS="$(sh_ "/data/local/openstation/openstationd --list-build-flags")"
 echo "$FLAGS" | grep -qx "ALLOW_ANON_LOOPBACK=$EXPECT_ANON" && ok "installed daemon: ALLOW_ANON_LOOPBACK=$EXPECT_ANON" || bad "installed daemon build flags" "$FLAGS"
-[ "$(api /api/status | jget 'd["uptimeSec"] >= 0')" = "True" ] && ok "daemon answers /api/status" || bad "daemon answers /api/status"
+if [ "$EXPECT_ANON" = "1" ]; then
+    [ "$(api /api/status | jget 'd["uptimeSec"] >= 0')" = "True" ] && ok "daemon answers /api/status" || bad "daemon answers /api/status"
+else
+    # Default build (ANON=OFF): the legacy API needs a token, which exists from M3; no replay is possible.
+    eq "daemon answers /api/status with 401 (ANON=OFF)" "$(code http://127.0.0.1:$FORWARD/api/status)" "401"
+fi
 
 # ---------------------------------------------------------------- 1. router chain (T-5)
+echo "== 1. router chain"
+URL="http://127.0.0.1:$FORWARD"
+if [ "$EXPECT_ANON" = "1" ]; then
+    eq "ANON=ON: GET /api/status without a token -> 200 (anonymous_local)" "$(code $URL/api/status)" "200"
+    eq "ANON=ON: unknown /api path -> 404 from the legacy handler" "$(code $URL/api/nope)" "404"
+else
+    eq "ANON=OFF: GET /api/status without a token -> 401" "$(code $URL/api/status)" "401"
+    eq "ANON=OFF: POST /api/config without a token -> 401" "$(code -X POST -d '{}' $URL/api/config)" "401"
+    eq "ANON=OFF: unknown /api path -> 401" "$(code $URL/api/nope)" "401"
+    eq "ANON=OFF: body {\"error\":\"unauthorized\"}" "$(curl -s -m 15 -H "$HOSTH" $URL/api/status)" '{"error":"unauthorized"}'
+fi
+eq "Authorization: Bearer x -> 401 (no tokens in M1)" "$(code -H 'Authorization: Bearer x' $URL/api/status)" "401"
+eq "static web UI / answers without auth" "$(code $URL/)" "200"
+eq "/ws upgrade answers without auth" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "$HOSTH" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' $URL/ws)" "101"
+eq "foreign Host -> 403" "$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $URL/api/status)" "403"
+if [ "$EXPECT_ANON" = "1" ]; then
+    APK="$REPO/firmware/OpenStationIME.apk"
+    if [ -f "$APK" ]; then
+        D=/data/local/openstation
+        PKGS_BEFORE="$(sh_ 'pm list packages')"
+        sh_ "mkdir -p $D/pending_apks; chmod 700 $D/pending_apks" >/dev/null
+        adb push "$APK" $D/pending_apks/ime.apk >/dev/null
+        R="$(curl -s -m 60 -H "$HOSTH" -X POST -d "{\"path\":\"$D/pending_apks/ime.apk\"}" $URL/api/apps/install_path)"
+        [ "$(echo "$R" | jget 'd.get("ok")')" = "True" ] && ok "APK installed via /api/apps/install_path through the chain" || bad "APK install via chain" "$R"
+        NEWPKG="$(diff <(echo "$PKGS_BEFORE") <(sh_ 'pm list packages') | sed -n 's/^> package://p' | head -1)"
+        [ -n "$NEWPKG" ] && sh_ "pm uninstall $NEWPKG" >/dev/null
+        sh_ "rm -f $D/pending_apks/ime.apk" >/dev/null
+    else
+        bad "APK install (firmware/OpenStationIME.apk missing)"
+    fi
+fi
+
 # ---------------------------------------------------------------- 2. /api/v1/info (T-9)
 # ---------------------------------------------------------------- 3. legacy WS adapter (T-12a/T-12b)
 # ---------------------------------------------------------------- 4. audio thread priorities (T-13)
 
 # ---------------------------------------------------------------- last. contract replay (M0 + M1 deltas)
+if [ "$EXPECT_ANON" != "1" ]; then
+    echo; echo "m1_e2e: $PASSES passed, $FAILS failed (ANON=OFF: replay skipped)"
+    [ "$FAILS" -eq 0 ]
+    exit $?
+fi
 echo "== contract replay"
 echo "   waiting for uptime >= 65 s (replay smoke + OTA background check settle)"
 for i in $(seq 1 90); do [ "$(api /api/status | jget 'd["uptimeSec"] >= 65')" = "True" ] && break; sleep 1; done

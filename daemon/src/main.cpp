@@ -5,6 +5,11 @@
 #include "assistant/tool_declarations.hpp"
 #include "assistant/tls_ws_client.hpp"
 #include "assistant/proxy_selector.hpp"
+#include "api/legacy_chain.hpp"
+#include "api/middleware/audit.hpp"
+#include "api/middleware/auth.hpp"
+#include "api/middleware/rate_limit_ip.hpp"
+#include "api/middleware/step_up.hpp"
 #include "build_flags.hpp"
 #include "config.hpp"
 #include "security/secrets_store.hpp"
@@ -4172,9 +4177,8 @@ fi
     ::unlink("/data/local/openstation/openstationd.ready");
     MediaReceiverManager media_receivers(g_stop);
     SpotifyMusic spotify_music(g_stop);
-    const bool http_started = http.start(
-        start_cfg.web_port,
-        [&](const HttpRequest& req) -> HttpResponse {
+    // Transitional (M1 T-5): the pre-router lambda, now called through the Router/Chain by three temporary routes.
+    auto legacy_api = [&](const HttpRequest& req) -> HttpResponse {
             if (req.method == "GET" && req.path == "/api/status") {
                 return HttpResponse::json(build_status_json().dump(-1));
             }
@@ -5896,7 +5900,30 @@ fi
                 return HttpResponse::json(out.dump(-1));
             }
             return HttpResponse::json("{\"error\":\"unknown endpoint\"}", 404);
-        },
+    };
+
+    static const api::LegacyRouteRow kLegacyTable[] = {
+#include "legacy_route_table.inc"
+    };
+    const auto router_rows = api::with_transitional_row(kLegacyTable, sizeof(kLegacyTable) / sizeof(kLegacyTable[0]));
+    api::Router api_router(router_rows.data(), router_rows.size());
+    api::register_transitional_routes(api_router, legacy_api, kLegacyTable, sizeof(kLegacyTable) / sizeof(kLegacyTable[0]));
+    // M1 has no token store, step-up or audit consumers: fail-closed/pass-through seams (see api/middleware/*).
+    api::NoTokenAuthenticator api_auth([&]() {
+        std::lock_guard<std::mutex> lk(cfg_mu);
+        return cfg.security.legacy_loopback_auth;
+    });
+    api::UnavailableStepUp api_step_up;
+    api::PassThroughLimiter api_rate_limit;
+    api::NullAuditSink api_audit;
+    api::Chain api_chain(api::ChainPorts{&api_auth, &api_step_up, &api_rate_limit, &api_rate_limit, &api_audit});
+    api::ChainRequestRouter api_request_router(api_router, api_chain);
+#if OPENSTATION_ALLOW_ANON_LOOPBACK
+    LOGW("Main", "anonymous loopback auth ENABLED (dev build, not for release)");
+#endif
+    const bool http_started = http.start(
+        start_cfg.web_port,
+        &api_request_router,
         [&](const std::string& ws_msg) {
             json::Value v;
             if (json::Parser::parse(ws_msg, v) && v.get("cmd")) {

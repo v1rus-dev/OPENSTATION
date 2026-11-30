@@ -71,15 +71,11 @@ public:
 
 class HttpWsServer {
 public:
-    using ApiHandler = std::function<HttpResponse(const HttpRequest&)>;
     using WsCmdHandler = std::function<void(const std::string& msg)>;
 
     HttpWsServer() = default;
     ~HttpWsServer();
 
-    // Legacy overload: one lambda for every /api/* route, wrapped in a LegacyLambdaRouter with the pre-router
-    // limits (160 MB body_file for /api/apps/install, 24 MB in memory for /api/bootanim/upload, 2 MB otherwise).
-    bool start(int port, ApiHandler api_cb, WsCmdHandler ws_cb);
     // `router` is not owned and must outlive the server.
     bool start(int port, IRequestRouter* router, WsCmdHandler ws_cb);
     void stop();
@@ -126,7 +122,6 @@ private:
     // atomic: stop() closes it while accept_loop() (another thread) reads it (found by TSan, http_server_router_it)
     std::atomic<int> listen_fd_{-1};
     IRequestRouter* router_ = nullptr;
-    std::unique_ptr<IRequestRouter> owned_router_;
     std::string upload_dir_ = "/data/local/openstation/app_upload_tmp";
     WsCmdHandler ws_cb_;
 

@@ -1,7 +1,7 @@
 // Integration (real sockets): HttpWsServer + IRequestRouter (api::Router/Chain with fake ports).
 // AC-10 (no body read before scope/auth refusals, 413 before the body), AC-11 (limits, streaming, chunked 501,
 // 404, OPTIONS 204 without CORS), M0 invariant (host/origin decided for EVERY request: static, OPTIONS, chunked,
-// unknown /api, /ws), body_file SHA-256, legacy-lambda overload. Built with OPENSTATION_TEST_COUNTERS.
+// unknown /api, /ws), body_file SHA-256, Built with OPENSTATION_TEST_COUNTERS.
 #include "web/http_ws_server.hpp"
 
 #include <arpa/inet.h>
@@ -366,27 +366,5 @@ int main() {
     }
     server.stop();
 
-    // ---- Legacy overload: one lambda, pre-router limits, no scope ----
-    {
-        std::atomic<int> calls{0};
-        std::atomic<long long> file_size{0};
-        HttpWsServer legacy;
-        legacy.set_upload_dir(upload_dir);
-        assert(legacy.start(0, [&](const HttpRequest& r) {
-            ++calls;
-            struct stat st {};
-            file_size = !r.body_file.empty() && ::stat(r.body_file.c_str(), &st) == 0 ? st.st_size : -1;
-            return HttpResponse::json("{\"legacy\":true}");
-        }, [](const std::string&) {}));
-        const Client lc{legacy.port()};
-        expect(lc.request("POST", "/api/anything", "", "{}"), 200, "legacy", "legacy anon");
-        expect(lc.request("POST", "/api/anything", "", "", nullptr, 2 * kMiB + 1), 413, "body_too_large", "legacy 2 MiB");
-        expect(lc.request("POST", "/api/bootanim/upload", "", "", nullptr, 24 * kMiB + 1), 413, nullptr, "legacy 24 MiB");
-        expect(lc.request("POST", "/api/apps/install", "", "", nullptr, 160 * kMiB + 1), 413, nullptr, "legacy 160 MiB");
-        expect(lc.stream("/api/apps/install", "", 3 * kMiB), 200, "legacy", "legacy body_file");
-        assert(file_size == static_cast<long long>(3 * kMiB));
-        expect(lc.request("OPTIONS", "/api/status", "", ""), 204, nullptr, "legacy OPTIONS");
-        legacy.stop();
-    }
     return 0;
 }

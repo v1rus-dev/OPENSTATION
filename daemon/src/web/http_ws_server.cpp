@@ -134,27 +134,6 @@ inline void count_body_bytes(size_t n) { g_body_bytes_read.fetch_add(n, std::mem
 inline void count_body_bytes(size_t) {}
 #endif
 
-// Pre-router behavior behind the legacy start(port, ApiHandler, ws_cb) overload: every /api/* request goes to
-// one lambda, no scope/auth, with the old body limits.
-class LegacyLambdaRouter : public IRequestRouter {
-public:
-    explicit LegacyLambdaRouter(HttpWsServer::ApiHandler cb) : cb_(std::move(cb)) {}
-    RouteDecision on_headers(const HttpRequest& req, const api::RequestMeta&) override {
-        RouteDecision d;
-        if (req.path == "/api/apps/install") {
-            d.body_limit = 160ULL * 1024ULL * 1024ULL;
-            d.body_file = true;
-        } else if (req.path == "/api/bootanim/upload") {
-            d.body_limit = 24ULL * 1024ULL * 1024ULL;
-        }
-        return d;
-    }
-    HttpResponse on_body(const HttpRequest& req, const api::RequestMeta&, RouteDecision&) override { return cb_(req); }
-
-private:
-    HttpWsServer::ApiHandler cb_;
-};
-
 std::string hex_lower(const unsigned char* d, size_t n) {
     static const char* kHex = "0123456789abcdef";
     std::string s;
@@ -174,12 +153,6 @@ void HttpWsServer::test_reset_counters() { g_body_bytes_read.store(0, std::memor
 
 HttpWsServer::~HttpWsServer() {
     stop();
-}
-
-bool HttpWsServer::start(int port, ApiHandler api_cb, WsCmdHandler ws_cb) {
-    if (running_.load()) stop();
-    owned_router_ = std::make_unique<LegacyLambdaRouter>(std::move(api_cb));
-    return start(port, owned_router_.get(), std::move(ws_cb));
 }
 
 bool HttpWsServer::start(int port, IRequestRouter* router, WsCmdHandler ws_cb) {
