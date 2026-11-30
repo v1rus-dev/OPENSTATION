@@ -42,6 +42,7 @@
 - `POST system/dns`: нативному токену лаунчера разрешено, local_admin БЕЗ step-up (`local_token: allowed`, `local_admin: true`; `step_up: yes` для остальных токенов).
 - `POST system/wifi_adb`: нативному токену лаунчера разрешено, но ВСЕГДА со step-up на станции, как `agent_mode` (`local_token: step-up`, `local_admin: true`).
 - ОТКЛОНЕНИЕ от AC-31a (список local_admin дополнен `system/dns` и `system/wifi_adb`): пойдёт в Change log спецификации в T-15 вместе с остальными пунктами R1-review: `misc/status` в тексте AC-31a (read, не local_admin), `remote/pair|forget` в §5 (scope `control`), `spotify/callback` — одноразовый `state`, выданный login, к M3.
+- ОТКЛОНЕНИЕ от AC-31a (решение владельца 2026-11-30, утверждение спецификации лаунчера): `system/startup_show` убирается из списка `local_admin` (лаунчер его не вызывает); отразить в Change log и в тексте AC-31a в T-15, политику маршрутов в коде при этом менять отдельной правкой.
 - `assistant/trigger`: `required_scope` = `control` ИЛИ `spotter` — машиночитаемо делается в T-3.
 
 ## Pre-existing test failures (tracked, из M0)
