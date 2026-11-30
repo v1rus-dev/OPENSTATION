@@ -1,4 +1,5 @@
 #include "net/adb_manager.hpp"
+#include "net/adb_policy.hpp"
 #include "utils/logger.hpp"
 
 #include <algorithm>
@@ -24,7 +25,6 @@ namespace openstation {
 namespace {
 
 constexpr const char* kPauseGuardPath = "/data/local/openstation/pause_usb_guard";
-constexpr const char* kDisabledMarkerPath = "/data/local/openstation/wifi_adb_disabled";
 constexpr time_t kStaleGuardAgeSec = 180;
 
 struct CmdResult {
@@ -352,13 +352,10 @@ double AdbManager::read_os_uptime_sec() {
     return std::atof(s.c_str());
 }
 
-void AdbManager::sync_disabled_marker(bool enabled) const {
-    if (enabled) {
-        unlink(kDisabledMarkerPath);
-    } else {
-        int fd = open(kDisabledMarkerPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
-        if (fd >= 0) ::close(fd);
-    }
+void AdbManager::sync_tcp_marker(bool enabled) const {
+    // Replaces the pre-M0 negative marker wifi_adb_disabled: the positive adb_tcp_enabled marker
+    // exists iff enabled, and the legacy file is deleted on every sync (incl. startup).
+    sync_adb_marker(enabled, kAdbTcpMarkerPath, kLegacyAdbDisabledMarkerPath);
 }
 
 bool AdbManager::pause_guard_active() const {
@@ -424,6 +421,12 @@ void AdbManager::check_and_fix_wifi_power_save(AdbLiveStatus& st, bool apply_fix
 }
 
 void AdbManager::apply_enable_props_if_needed(const AdbLiveStatus& st, int target_port) const {
+    bool allowed;
+    {
+        std::lock_guard<std::mutex> lk(mu_);
+        allowed = tcp_enable_allowed(cfg_.wifi_adb_enabled);
+    }
+    if (!allowed) return;
     std::string pstr = std::to_string(target_port);
     if (st.persist_port != pstr) set_sys_prop("persist.adb.tcp.port", pstr.c_str());
     if (st.service_port != pstr) set_sys_prop("service.adb.tcp.port", pstr.c_str());
@@ -434,7 +437,7 @@ void AdbManager::ensure_android_settings(AdbLiveStatus& st, bool wifi_adb_enable
     if (!st.boot_completed) return;
 
     // Ensure persist props are already set before Android's UsbDeviceManager potentially observes adb_enabled=1
-    if (wifi_adb_enabled) {
+    if (tcp_enable_allowed(wifi_adb_enabled)) {
         std::string pstr = std::to_string(st.port);
         set_sys_prop("persist.adb.tcp.port", pstr.c_str());
         set_sys_prop("service.adb.tcp.port", pstr.c_str());
@@ -451,7 +454,7 @@ void AdbManager::ensure_android_settings(AdbLiveStatus& st, bool wifi_adb_enable
         "put_diff global install_non_market_apps 1\n"
         "put_diff global stay_on_while_plugged_in 7\n"
         "put_diff global wifi_sleep_policy 2\n" +
-        std::string(wifi_adb_enabled ? "put_diff global adb_enabled 1\n" : "") +
+        std::string(tcp_enable_allowed(wifi_adb_enabled) ? "put_diff global adb_enabled 1\n" : "") +
         "echo adb=$(settings get global adb_enabled 2>/dev/null | tr -d '\\r\\n')\n"
         "echo wsleep=$(settings get global wifi_sleep_policy 2>/dev/null | tr -d '\\r\\n')\n";
 
@@ -473,6 +476,17 @@ void AdbManager::ensure_android_settings(AdbLiveStatus& st, bool wifi_adb_enable
 }
 
 bool AdbManager::perform_adbd_transition(bool want_enable, int target_port, const std::string& reason) {
+    if (want_enable) {
+        bool allowed;
+        {
+            std::lock_guard<std::mutex> lk(mu_);
+            allowed = tcp_enable_allowed(cfg_.wifi_adb_enabled);
+        }
+        if (!allowed) {
+            LOGW("WiFiADB", "Refusing to enable adb TCP (reason=%s): wifi_adb_enabled=false", reason.c_str());
+            return false;
+        }
+    }
     std::lock_guard<std::mutex> op_lk(op_mu_);
     {
         std::lock_guard<std::mutex> lk(mu_);
@@ -561,7 +575,7 @@ bool AdbManager::perform_adbd_transition(bool want_enable, int target_port, cons
         std::string cmd =
             "echo $$ > /acct/uid_0/cgroup.procs 2>/dev/null || echo $$ > /acct/cgroup.procs 2>/dev/null || true\n"
             "setprop persist.adb.tcp.port \"\" 2>/dev/null || true\n"
-            "setprop service.adb.tcp.port -1 2>/dev/null || true\n"
+            "setprop service.adb.tcp.port \"\" 2>/dev/null || true\n"
             "stop adbd 2>/dev/null || true\n"
             "w=0\n"
             "while [ $w -lt 20 ]; do\n"
@@ -582,6 +596,9 @@ bool AdbManager::perform_adbd_transition(bool want_enable, int target_port, cons
                 break;
             }
         }
+        // Success also requires both TCP props to be empty (AC-4), not only a closed listener.
+        ok = ok && !adb_tcp_prop_set(get_sys_prop("service.adb.tcp.port")) &&
+             !adb_tcp_prop_set(get_sys_prop("persist.adb.tcp.port"));
     }
 
     AdbLiveStatus fresh;
@@ -665,7 +682,7 @@ void AdbManager::start(const NetworkConfig& cfg,
         last_pwrsave_check_tp_ = started_tp_ - std::chrono::seconds(60);
         last_settings_sync_tp_ = started_tp_ - std::chrono::minutes(10);
     }
-    sync_disabled_marker(cfg.wifi_adb_enabled);
+    sync_tcp_marker(cfg.wifi_adb_enabled);
     stop_req_.store(false);
     wake_req_.store(false);
     worker_ = std::thread(&AdbManager::worker_loop, this);
@@ -700,7 +717,7 @@ void AdbManager::update_config(const NetworkConfig& cfg, const std::string& host
         st_.enabled = cfg_.wifi_adb_enabled;
         st_.wifi_power_save_off = cfg_.wifi_power_save_off;
     }
-    sync_disabled_marker(cfg.wifi_adb_enabled);
+    sync_tcp_marker(cfg.wifi_adb_enabled);
     if (wake) {
         mismatch_seen_ = false;
         {
@@ -717,7 +734,7 @@ bool AdbManager::repair_now(const std::string& reason, bool force_restart) {
         std::lock_guard<std::mutex> lk(mu_);
         c = cfg_;
     }
-    sync_disabled_marker(c.wifi_adb_enabled);
+    sync_tcp_marker(c.wifi_adb_enabled);
 
     AdbLiveStatus cur;
     cur.enabled = c.wifi_adb_enabled;
@@ -737,7 +754,8 @@ bool AdbManager::repair_now(const std::string& reason, bool force_restart) {
             notify_listener_if_changed(c.wifi_adb_enabled, c.wifi_adb_port, cur.listening);
             return true;
         }
-        if (!c.wifi_adb_enabled && !cur.listening) {
+        if (!c.wifi_adb_enabled &&
+            decide(false, cur.service_port, cur.persist_port, cur.listening) == AdbAction::None) {
             check_and_fix_wifi_power_save(cur, c.wifi_power_save_off);
             {
                 std::lock_guard<std::mutex> lk(mu_);
@@ -854,8 +872,15 @@ void AdbManager::worker_loop() {
                                   is_tcp_port_listening_proc("/proc/net/tcp", 5555) ||
                                   (svc_p > 0 && (is_tcp_port_listening_proc("/proc/net/tcp6", svc_p) ||
                                                  is_tcp_port_listening_proc("/proc/net/tcp", svc_p)));
-                if (tcp_active && !adbd_restarting &&
-                    (now - last_repair_tp_) >= std::chrono::seconds(15)) {
+                // Props alone (no listener yet) also trigger the clear: a stale 5555 in
+                // service/persist.adb.tcp.port would re-open TCP on the next adbd restart.
+                // last_repair_tp_ starts 60 s in the past, so the first pass after start is immediate.
+                const bool clear_needed =
+                    decide(false, cur.service_port, cur.persist_port, tcp_active) ==
+                    AdbAction::ClearPropsAndRestart;
+                const int cooldown_sec = (cur.consecutive_failures >= 3) ? 60 : 15;
+                if (clear_needed && !adbd_restarting &&
+                    (now - last_repair_tp_) >= std::chrono::seconds(cooldown_sec)) {
                     int close_p = cur.listening ? c.wifi_adb_port : (svc_p > 0 ? svc_p : 5555);
                     perform_adbd_transition(false, close_p, "disabled_by_config");
                 }

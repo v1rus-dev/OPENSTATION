@@ -162,7 +162,7 @@ struct OtaConfig {
 };
 
 struct NetworkConfig {
-    bool wifi_adb_enabled = true;
+    bool wifi_adb_enabled = false; // M0 AC-4: ADB over TCP is opt-in
     int wifi_adb_port = 5555;
     bool wifi_power_save_off = true;
 };

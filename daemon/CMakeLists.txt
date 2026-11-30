@@ -165,6 +165,7 @@ if(OPENSTATION_BUILD_TESTS)
     endfunction()
 
     set(OPENSTATION_HEADER_ONLY_TESTS
+        adb_policy_test
         aec_filter_test
         alsa_card_discovery_test
         alsa_mixer_policy_test

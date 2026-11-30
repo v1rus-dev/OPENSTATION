@@ -24,6 +24,21 @@
       "path": "config.ui",
       "ac": "AC-3, AC-8",
       "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice)."
+    },
+    {
+      "path": "config.network.wifiAdbEnabled",
+      "ac": "AC-4",
+      "note": "T-6: default wifiAdbEnabled=false (ADB over TCP opt-in). The T-2 baseline was captured with it forced to false, so this is a no-op there; listed so a fresh-default config is an allowed delta."
+    },
+    {
+      "path": "wifiAdb.servicePort",
+      "ac": "AC-4",
+      "note": "T-6: daemon clears service.adb.tcp.port at start while wifiAdbEnabled=false (baseline emulator had 5555)."
+    },
+    {
+      "path": "wifiAdb.persistPort",
+      "ac": "AC-4",
+      "note": "T-6: daemon clears persist.adb.tcp.port at start while wifiAdbEnabled=false (baseline emulator had 5555)."
     }
   ]
 }
