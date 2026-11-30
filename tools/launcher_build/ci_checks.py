@@ -7,7 +7,7 @@ from pathlib import Path
 # Запуск как `python3 tools/launcher_build/ci_checks.py` из корня репозитория.
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from tools.launcher_build import check_dex, check_isolation, check_modules, check_parity
+from tools.launcher_build import check_dex, check_isolation, check_manifest, check_modules, check_parity
 
 ROOT = Path(__file__).resolve().parents[2]
 RELEASE_APK = ROOT / "launcher-next/app/build/outputs/apk/release/app-release.apk"
@@ -37,6 +37,8 @@ CHECKS = [
     ("parity", lambda: check_parity.main(["--require-contract"])),
     # Граф модулей запускает Gradle (нужны ANDROID_HOME/JAVA_HOME, как для сборки); литералы демона — только grep.
     ("modules", lambda: check_modules.main([])),
+    # Объединённый манифест release/debug: экспорт компонентов, BootReceiver (AC-143); собирает манифесты Gradle.
+    ("manifest", lambda: check_manifest.main([])),
     ("dex", _dex),
     ("unittest", _unittests),
     ("launcher_perf", _perf_tests),

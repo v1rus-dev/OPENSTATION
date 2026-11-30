@@ -2,4 +2,5 @@
 <resources>
     <string name="app_name">OpenStation Launcher</string>
     <string name="stub_title">OpenStation</string>
+    <string name="assist_toast">Голосовой ассистент</string>
 </resources>

@@ -31,7 +31,7 @@ class UdpContractTest {
     @Test fun everyContractCommandIsParsedOrRemoved() {
         val text = contract()
         assumeTrue("daemon-contract.md не найден", text != null)
-        val section = text!!.substringAfter("## UDP: вход на 127.0.0.1:8086").substringBefore("### UDP: выход")
+        val section = text!!.substringAfter("## UDP: вход на").substringBefore("### UDP: выход")
         // Строка таблицы: | `cmd` | поля | обработка | отправитель | статус |
         val rows = Regex("""^\| `(\w+)` \|(.*)\| ([^|]*) \|$""", RegexOption.MULTILINE).findAll(section).toList()
         assertTrue("в контракте ${rows.size} UDP-команд (ожидается 29)", rows.size == 29)

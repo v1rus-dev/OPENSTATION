@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  AC-143: открытый HTTP — только на loopback (демон, прокси потоков плеера); остальное — только HTTPS.
+  Файл лежит в :daemon, единственном месте с адресом демона (AC-103: литерал адреса вне :daemon/src/main запрещён);
+  :app подключает его через android:networkSecurityConfig. Маркет отложен (AC-129): каталога маркета нет.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>
