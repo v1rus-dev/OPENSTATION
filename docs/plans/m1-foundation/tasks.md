@@ -193,6 +193,7 @@
   - (AC-9; Affected Modules спецификации: `main.cpp` — композиционный корень)
 
 ## T-9 — `/api/v1/info`, ошибки v1, идентичность станции
+- status: done (R5)
 - after: T-8b
 - files:
   - `daemon/src/api/v1/{info_routes.cpp,errors.hpp,errors.cpp}`, `daemon/src/api/error_messages.hpp` (new)

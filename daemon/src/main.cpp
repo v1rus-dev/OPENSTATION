@@ -17,9 +17,11 @@
 #include "api/middleware/auth.hpp"
 #include "api/middleware/rate_limit_ip.hpp"
 #include "api/middleware/step_up.hpp"
+#include "api/v1/info_routes.hpp"
 #include "build_flags.hpp"
 #include "config.hpp"
 #include "security/secrets_store.hpp"
+#include "security/station_identity.hpp"
 #include "hw/alsa_card_discovery.hpp"
 #include "hw/alsa_mixer.hpp"
 #include "hw/audio_engine.hpp"
@@ -4233,6 +4235,31 @@ fi
         apply_bluetooth_mode, audio, bluetooth_discoverable, bluetooth_enabled, bt_discoverable_until_ms, leds,
         steady_ms_now, toggle_bluetooth_mode, toggle_mic_mute_state, trigger_go_home, uinput};
     api::legacy::register_input_bt_routes(api_router, input_bt_deps);
+    // /api/v1/info (M1: the only v1 route). id: AC-22 (SHA-256 of ro.serialno or the persisted random source).
+    struct AndroidProps : openstation::IPropertyStore {
+        std::string get(const std::string& key, const std::string& def) const override {
+            char v[PROP_VALUE_MAX] = {0};
+            return __system_property_get(key.c_str(), v) > 0 ? std::string(v) : def;
+        }
+    } station_props;
+    struct MainStationInfo : openstation::IStationInfo {
+        std::string id;
+        DaemonConfig& cfg;
+        std::mutex& cfg_mu;
+        MainStationInfo(DaemonConfig& c, std::mutex& m) : cfg(c), cfg_mu(m) {}
+        openstation::StationInfo get() const override {
+            openstation::StationInfo i;
+            i.id = id;
+            i.fw = kFirmwareVersion;
+            std::lock_guard<std::mutex> lk(cfg_mu);
+            i.name = cfg.device_hostname;
+            i.ota_repo_trusted = ota_repo_trusted(cfg.ota.repo);
+            return i;
+        }
+    } station_info(cfg, cfg_mu);
+    station_info.id = openstation::compute_station_id(station_props);
+    LOGI("Main", "station id %s", station_info.id.c_str());
+    api::v1::register_v1_info_routes(api_router, station_info);
     api_router.verify_complete();
     // M1 has no token store, step-up or audit consumers: fail-closed/pass-through seams (see api/middleware/*).
     api::NoTokenAuthenticator api_auth([&]() {

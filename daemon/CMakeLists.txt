@@ -94,6 +94,7 @@ if(ANDROID)
         src/config.cpp
         src/security/secrets_store.cpp
         src/security/audit_log.cpp
+        src/security/station_identity.cpp
         src/system/station_helpers.cpp
         src/system/rc_local_migration.cpp
         src/hw/alsa_mixer.cpp
@@ -124,6 +125,8 @@ if(ANDROID)
         src/web/http_ws_server.cpp
         src/api/router.cpp
         src/api/scope_predicates.cpp
+        src/api/v1/errors.cpp
+        src/api/v1/info_routes.cpp
         src/api/legacy/status_config_routes.cpp
         src/api/legacy/setup_system_routes.cpp
         src/api/legacy/ota_apps_plugins_routes.cpp
@@ -261,6 +264,9 @@ if(OPENSTATION_BUILD_TESTS)
         OPENSTATION_TEST_VECTORS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
 
     openstation_add_test(secrets_store_test tests/secrets_store_test.cpp src/security/secrets_store.cpp)
+    openstation_add_test(station_identity_test tests/station_identity_test.cpp
+        src/security/station_identity.cpp src/security/secrets_store.cpp)
+    target_link_libraries(station_identity_test PRIVATE mbedcrypto)
     openstation_add_test(audit_log_test tests/audit_log_test.cpp src/security/audit_log.cpp)
 
     # No station_helpers.cpp: the shell runner is injected. OPENSTATION_VENDOR_ROOT is defined for THIS
@@ -304,6 +310,7 @@ if(OPENSTATION_BUILD_TESTS)
             tests/http_bind_test.cpp
             src/web/http_ws_server.cpp
             src/api/middleware/host_check.cpp
+            src/api/v1/errors.cpp
         )
         add_dependencies(http_bind_test web_assets_gen)
         target_include_directories(http_bind_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -313,17 +320,27 @@ if(OPENSTATION_BUILD_TESTS)
         set(OPENSTATION_API_SOURCES
             src/api/router.cpp
             src/api/scope_predicates.cpp
+            src/api/v1/errors.cpp
+            src/api/v1/info_routes.cpp
             src/api/middleware/host_check.cpp
             src/api/middleware/auth.cpp
             src/api/middleware/scope.cpp
         )
-        foreach(t router_dispatch_test three_step_dispatch_test default_deny_test scope_predicates_test host_check_test)
+        foreach(t router_dispatch_test three_step_dispatch_test default_deny_test scope_predicates_test host_check_test
+                  v1_errors_test info_routes_test)
             openstation_add_test(${t} tests/${t}.cpp ${OPENSTATION_API_SOURCES})
             add_dependencies(${t} legacy_route_table_gen)
             target_include_directories(${t} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         endforeach()
         target_compile_definitions(router_dispatch_test PRIVATE
             OPENSTATION_LEGACY_ROUTES_MD="${CMAKE_CURRENT_SOURCE_DIR}/../docs/api/legacy-routes.md")
+
+        # Host tool for tools/openapi/openapi_routes_test.py: the registered /api/v1 routes (without /compat/*) as JSON.
+        add_executable(v1_routes_dump tests/v1_routes_dump.cpp ${OPENSTATION_API_SOURCES})
+        target_include_directories(v1_routes_dump PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src"
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party" "${CMAKE_CURRENT_SOURCE_DIR}/third_party/mbedtls/include")
+        target_compile_definitions(v1_routes_dump PRIVATE ${OPENSTATION_FLAG_DEFS})
+        target_link_libraries(v1_routes_dump PRIVATE Threads::Threads mbedcrypto)
 
         # OPENSTATION_TEST_COUNTERS: test-only body-byte counter in http_ws_server.cpp (compiled into this target only;
         # scripts/check_release_binary.py forbids its marker in release binaries).

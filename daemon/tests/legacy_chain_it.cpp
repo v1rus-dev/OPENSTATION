@@ -20,6 +20,7 @@
 #include "api/middleware/auth.hpp"
 #include "api/middleware/rate_limit_ip.hpp"
 #include "api/middleware/step_up.hpp"
+#include "api/v1/info_routes.hpp"
 #include "web/http_ws_server.hpp"
 
 using namespace openstation;
@@ -51,6 +52,23 @@ struct Stack {
                 return HttpResponse::json("{\"ok\":true}");
             });
         }
+        // v1 (T-9): the real /api/v1/info plus two fixtures: a protected route (scope=read) and a public POST route
+        // (body limit / 413). Neither fixture exists in the daemon; they stand for M2a routes.
+        api::v1::register_v1_info_routes(router_, info_);
+        RouteSpec prot;
+        prot.route_id = "v1_fixture_protected";
+        prot.method = "GET";
+        prot.path = "/api/v1/fixture/protected";
+        prot.required_scope = [](const HttpRequest&, const RequestMeta&) { return scope::kRead; };
+        prot.handler = [this](const HttpRequest&, const AuthContext&) { calls.fetch_add(1); return HttpResponse::json("{\"ok\":true}"); };
+        router_.add_v1(std::move(prot));
+        RouteSpec pub;
+        pub.route_id = "v1_fixture_public_post";
+        pub.method = "POST";
+        pub.path = "/api/v1/fixture/public";
+        pub.required_scope = [](const HttpRequest&, const RequestMeta&) { return scope::kNone; };
+        pub.handler = [](const HttpRequest&, const AuthContext&) { return HttpResponse::json("{\"ok\":true}"); };
+        router_.add_v1(std::move(pub));
         router_.verify_complete();
     }
     std::atomic<int> calls{0};
@@ -60,6 +78,15 @@ struct Stack {
     IRequestRouter* router() { return &request_router_; }
 
 private:
+    struct FixedInfo : IStationInfo {
+        StationInfo get() const override {
+            StationInfo i;
+            i.id = "a1b2c3d4";
+            i.name = "station-max";
+            i.fw = "1.6.48";
+            return i;
+        }
+    } info_;
     std::string loopback_auth_;
     NoTokenAuthenticator auth_;
     UnavailableStepUp step_;
@@ -181,6 +208,38 @@ void check_build_independent(Stack& s, const Client& c, const char* tag) {
     close(fd);
     assert(s.calls == calls);  // none of the refusals reached the legacy lambda
 }
+
+// AC-13 v1 part (M1) + AC-17: /api/v1/info is public; every other /api/v1/* answers with the v1 envelope, and
+// anonymous_local never applies (also in the ANON=ON build). Identical in every build.
+void check_v1(Stack& s, const Client& c, const char* tag) {
+    const std::string t(tag);
+    const std::string ok_false = "\"ok\":false";
+    expect(c.request("GET", "/api/v1/info", "", ""), 200, "\"ok\":true,\"data\":{\"id\":\"a1b2c3d4\"", (t + " v1 info").c_str());
+    // Protected fixture (scope=read) without a token: 401 even where anonymous_local exists for legacy.
+    const int calls = s.calls;
+    HttpWsServer::test_reset_counters();
+    const std::string r = c.request("GET", "/api/v1/fixture/protected", "", "");
+    expect(r, 401, "\"code\":\"unauthorized\"", (t + " v1 protected -> 401").c_str());
+    expect(r, 401, ok_false.c_str(), (t + " v1 envelope").c_str());
+    assert(r.find("\"message\":\"") != std::string::npos && s.calls == calls);
+    // Unmounted v1 paths (M2a routes), unknown paths and a method mismatch: v1 404 not_found.
+    for (const char* path : {"/api/v1/pair/start", "/api/v1/identify", "/api/v1/cert/x", "/api/v1/nope"}) {
+        expect(c.request("POST", path, "", "{}"), 404, "\"code\":\"not_found\"", (t + " v1 404 " + path).c_str());
+    }
+    expect(c.request("POST", "/api/v1/info", "", "{}"), 404, "\"code\":\"not_found\"", (t + " v1 info POST").c_str());
+    // Authorization (no token store in M1): v1 envelope too.
+    expect(c.request("GET", "/api/v1/info", kBearer, ""), 401, "\"code\":\"unauthorized\"", (t + " v1 bearer").c_str());
+    // Host / Origin refusals and 413 on v1 paths use the v1 envelope as well (server-level refusals).
+    expect(c.request("GET", "/api/v1/info", "Origin: http://evil.example\r\n", ""), 403, "\"code\":\"origin_forbidden\"", (t + " v1 origin").c_str());
+    expect(c.request("POST", "/api/v1/fixture/public", "", "", 2 * kMiB + 1), 413, "\"code\":\"body_too_large\"", (t + " v1 413").c_str());
+    int fd = connect_to(c.port);
+    const std::string evil = "GET /api/v1/info HTTP/1.1\r\nHost: evil.example:" + std::to_string(c.port) + "\r\n\r\n";
+    assert(send_all(fd, evil.data(), evil.size()));
+    expect(read_response(fd), 403, "\"code\":\"host_forbidden\"", (t + " v1 host").c_str());
+    close(fd);
+    // Legacy forms are untouched.
+    expect(c.request("GET", "/api/v1x", "Origin: http://evil.example\r\n", ""), 403, "{\"error\":\"origin_forbidden\"}", (t + " legacy form kept").c_str());
+}
 }  // namespace
 
 int main() {
@@ -214,6 +273,7 @@ int main() {
         expect(c.stream("/api/apps/install", 3 * kMiB), 200, "\"ok\":true", "on: install body_file");
         assert(s.last_body_size == 0 && s.last_file_size == static_cast<long long>(3 * kMiB));
         check_build_independent(s, c, "on");
+        check_v1(s, c, "on");
         server.stop();
     }
     // ---------------- ANON=ON but security.legacyLoopbackAuth != "off" -> anonymous ----------------
@@ -226,6 +286,7 @@ int main() {
         HttpWsServer::test_reset_counters();
         expect(c.request("POST", "/api/config", "", std::string(100, 'x')), 401, "unauthorized", "cfg-on: anon refused");
         assert(HttpWsServer::test_body_bytes_read() == 0 && s.calls == 0);
+        check_v1(s, c, "cfg-on");
         server.stop();
     }
     // ---------------- ANON=OFF (default build): 401 before the body on every /api route ----------------
@@ -243,6 +304,7 @@ int main() {
         expect(c.request("POST", "/api/apps/install", "", "", 100000000), 401, "unauthorized", "off: install");
         assert(HttpWsServer::test_body_bytes_read() == 0 && s.calls == 0);
         check_build_independent(s, c, "off");
+        check_v1(s, c, "off");
         server.stop();
     }
     std::puts("legacy_chain_it: OK");

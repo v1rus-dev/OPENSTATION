@@ -31,6 +31,7 @@ struct HttpResponse {
     std::string content_type = "application/json; charset=utf-8";
     std::string cache_control = "no-store";
     std::string etag;
+    int retry_after_sec = 0;  // > 0: Retry-After header (v1 429 rate_limited)
     std::vector<uint8_t> body;
 
     static HttpResponse json(const std::string& s, int code = 200) {

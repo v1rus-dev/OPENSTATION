@@ -62,6 +62,17 @@ int main() {
         Router r(kRows, kRowCount);
         r.add(valid_spec("not_in_policy"));
     }));
+    // add_v1: same default-deny; the path must be under /api/v1/; the route_id must be new and not a policy id.
+    auto v1_spec = [](const char* id, const char* path) {
+        RouteSpec s = valid_spec(id);
+        s.path = path;
+        return s;
+    };
+    assert(!aborts([&] { Router r(kRows, kRowCount); r.add_v1(v1_spec("v1_x", "/api/v1/x")); }));
+    assert(aborts([&] { Router r(kRows, kRowCount); RouteSpec s = v1_spec("v1_x", "/api/v1/x"); s.required_scope = nullptr; r.add_v1(std::move(s)); }));
+    assert(aborts([&] { Router r(kRows, kRowCount); r.add_v1(v1_spec("v1_x", "/api/status")); }));
+    assert(aborts([&] { Router r(kRows, kRowCount); r.add_v1(v1_spec("get_status", "/api/v1/x")); }));
+    assert(aborts([&] { Router r(kRows, kRowCount); r.add_v1(v1_spec("v1_x", "/api/v1/x")); r.add_v1(v1_spec("v1_x", "/api/v1/y")); }));
     // Unknown scope/step-up predicate or scope name in a table row -> fatal.
     assert(aborts([] {
         LegacyRouteRow row{"GET", "/api/x", "exact", "get_status", "predicate:nope", "no", 2097152ULL, false};

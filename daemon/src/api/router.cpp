@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 
+#include "api/middleware/auth.hpp"
 #include "api/middleware/host_check.hpp"
 #include "api/middleware/scope.hpp"
 #include "api/scope_predicates.hpp"
@@ -71,6 +72,15 @@ const RouteSpec* Router::add(RouteSpec spec) {
     if (!spec.required_scope) fatal("route " + spec.route_id + " registered without required_scope (default-deny)");
     if (!policy_ids_.count(spec.route_id)) fatal("route_id " + spec.route_id + " is not in the policy table");
     if (by_id_.count(spec.route_id)) fatal("route_id " + spec.route_id + " registered twice");
+    specs_.push_back(std::make_unique<RouteSpec>(std::move(spec)));
+    by_id_[specs_.back()->route_id] = specs_.back().get();
+    return specs_.back().get();
+}
+
+const RouteSpec* Router::add_v1(RouteSpec spec) {
+    if (!spec.required_scope) fatal("route " + spec.route_id + " registered without required_scope (default-deny)");
+    if (is_legacy_path(spec.path)) fatal("v1 route " + spec.route_id + " has a path outside /api/v1/: " + spec.path);
+    if (policy_ids_.count(spec.route_id) || by_id_.count(spec.route_id)) fatal("route_id " + spec.route_id + " registered twice");
     specs_.push_back(std::make_unique<RouteSpec>(std::move(spec)));
     by_id_[specs_.back()->route_id] = specs_.back().get();
     return specs_.back().get();
@@ -177,6 +187,10 @@ Decision Chain::on_headers(const HttpRequest& req, const RequestMeta& meta, cons
     ctx = p_.auth ? p_.auth->authenticate(req, meta) : AuthContext{};
     if (ctx.kind == AuthContext::Kind::invalid) return reject(req, route, ctx, Decision::reject(401, "unauthorized"));
 
+    if (!route && !is_legacy_path(req.path)) {
+        // v1: the route set is public (OpenAPI), nothing to hide behind a 401; unmounted v1 paths are plain 404.
+        return reject(req, route, ctx, Decision::reject(404, "not_found"));
+    }
     if (!route) {
         // After auth: an unauthenticated caller learns nothing about which paths exist.
         if (ctx.kind == AuthContext::Kind::anonymous) return reject(req, route, ctx, Decision::reject(401, "unauthorized"));

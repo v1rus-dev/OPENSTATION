@@ -5,6 +5,7 @@
 // NullAuditSink); tests inject fakes.
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include "api/route_context.hpp"
@@ -22,6 +23,29 @@ class IPropertyStore {
 public:
     virtual ~IPropertyStore() = default;
     virtual std::string get(const std::string& key, const std::string& def = "") const = 0;
+};
+
+// Snapshot behind GET /api/v1/info (AC-17). In M1 tls/spkiSha256/pairing/provisioning are fixed placeholders
+// (M2a: real values from cert_manager / pairing manager).
+struct StationInfo {
+    std::string id;
+    std::string name;
+    std::string model = "yandexstation_2";
+    std::string fw;
+    int api_version = 1;
+    std::string tls = "initializing";  // initializing | ready
+    bool pairing_window_open = false;
+    int pairing_clients = 0;
+    int pairing_max_clients = 8;
+    std::optional<bool> ble_available;  // null until the provisioning stack reports it
+    bool ota_repo_trusted = false;
+    std::string spki_sha256;  // hex; empty until the certificate exists
+};
+
+class IStationInfo {
+public:
+    virtual ~IStationInfo() = default;
+    virtual StationInfo get() const = 0;
 };
 
 class IAuthenticator {

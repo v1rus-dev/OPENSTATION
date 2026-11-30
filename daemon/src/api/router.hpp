@@ -82,6 +82,10 @@ public:
     // Takes ownership; returns a pointer that stays valid for the Router's lifetime. fatal() on violations.
     const RouteSpec* add(RouteSpec spec);
 
+    // A /api/v1/* route (not in the legacy policy table): same default-deny rule (required_scope mandatory, kNone =
+    // explicitly public), unique route_id, path under /api/v1/. fatal() on violations.
+    const RouteSpec* add_v1(RouteSpec spec);
+
     // Registers every row of the generated table (handler unbound); fatal on a duplicate route_id.
     void add_table(const LegacyRouteRow* rows, size_t n);
     // Attaches the handler of a table row; fatal on an unknown or already bound route_id (handler without a row).

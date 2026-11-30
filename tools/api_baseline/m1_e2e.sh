@@ -120,6 +120,36 @@ if [ "$EXPECT_ANON" = "1" ]; then
 fi
 
 # ---------------------------------------------------------------- 2. /api/v1/info (T-9)
+echo "== 2. /api/v1/info"
+D=/data/local/openstation
+v1_info() { curl -s -m 15 -H "$HOSTH" "$URL/api/v1/info"; }
+INFO="$(v1_info)"
+eq "GET /api/v1/info without a token -> 200" "$(code $URL/api/v1/info)" "200"
+eq "info: ok + the AC-17 field set" "$(echo "$INFO" | jget 'd["ok"], sorted(d["data"])')" "(True, ['apiVersion', 'fw', 'id', 'model', 'name', 'ota', 'pairing', 'provisioning', 'spkiSha256', 'tls'])"
+eq "info: model/apiVersion/tls/spkiSha256 placeholders (M1)" "$(echo "$INFO" | jget '(d["data"]["model"], d["data"]["apiVersion"], d["data"]["tls"], d["data"]["spkiSha256"])')" "('yandexstation_2', 1, 'initializing', '')"
+eq "info: pairing / provisioning / ota" "$(echo "$INFO" | jget '(d["data"]["pairing"], d["data"]["provisioning"], d["data"]["ota"])')" "({'windowOpen': False, 'clients': 0, 'maxClients': 8}, {'bleAvailable': None}, {'repoTrusted': True})"
+SERIAL="$(sh_ getprop ro.serialno)"
+eq "info.id = SHA-256(ro.serialno)[0:8]" "$(echo "$INFO" | jget 'd["data"]["id"]')" "$(printf %s "$SERIAL" | sha256sum | cut -c1-8)"
+eq "info.fw = openstationd --version" "$(echo "$INFO" | jget 'd["data"]["fw"]')" "$(sh_ "$D/openstationd --version" | sed 's/^openstationd //')"
+eq "GET /api/v1/state (M2a route, unmounted in M1) -> 404 not_found" "$(curl -s -m 15 -H "$HOSTH" $URL/api/v1/state | jget 'd["error"]["code"]')" "not_found"
+R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" -X POST -d '{}' $URL/api/v1/pair/start)"
+eq "POST /api/v1/pair/start (unmounted on loopback) -> 404 not_found" "$(echo "$R" | head -n1 | jget '(d["ok"], d["error"]["code"], bool(d["error"]["message"]))') $(echo "$R" | tail -n1)" "(False, 'not_found', True) 404"
+eq "/api/v1/info with a foreign Host -> 403 host_forbidden (v1 envelope)" "$(curl -s -m 15 -H 'Host: evil.example' $URL/api/v1/info | jget '(d["ok"], d["error"]["code"])')" "(False, 'host_forbidden')"
+eq "/api/v1/info with Authorization -> 401 unauthorized (v1 envelope)" "$(curl -s -m 15 -H "$HOSTH" -H 'Authorization: Bearer x' $URL/api/v1/info | jget '(d["ok"], d["error"]["code"])')" "(False, 'unauthorized')"
+eq "legacy error form unchanged: foreign Origin on /api/status" "$(curl -s -m 15 -H "$HOSTH" -H 'Origin: http://evil.example' $URL/api/status)" '{"error":"origin_forbidden"}'
+# The id survives a daemon restart (same serial -> same id; the random station_id path is covered by station_identity_test).
+adb_sync() {
+    local i
+    for ((i = 0; i < 60; i++)); do
+        [ "$(adb shell id -u 2>/dev/null | tr -d '\r')" = "0" ] && break
+        adb wait-for-device 2>/dev/null; adb root >/dev/null 2>&1; sleep 1
+    done
+    adb forward tcp:$FORWARD tcp:8080 >/dev/null
+}
+sh_ 'for p in $(pidof openstationd); do kill $p; done; sleep 2; for p in $(pidof openstationd); do kill -9 $p; done; true' >/dev/null
+adb shell "cd $D && ./openstationd --daemon </dev/null >/dev/null 2>&1" >/dev/null 2>&1
+for i in $(seq 1 60); do [ "$(api /api/status | jget 'd["uptimeSec"] >= 0')" = "True" ] && break; sleep 1; [ $((i % 5)) -eq 0 ] && adb_sync; done
+eq "info.id is stable after a daemon restart" "$(v1_info | jget 'd["data"]["id"]')" "$(echo "$INFO" | jget 'd["data"]["id"]')"
 # ---------------------------------------------------------------- 3. legacy WS adapter (T-12a/T-12b)
 # ---------------------------------------------------------------- 4. audio thread priorities (T-13)
 

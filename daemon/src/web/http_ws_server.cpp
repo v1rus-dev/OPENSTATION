@@ -1,5 +1,6 @@
 #include "web/http_ws_server.hpp"
 #include "api/middleware/host_check.hpp"
+#include "api/v1/errors.hpp"
 #include "utils/logger.hpp"
 #include "web_assets.hpp"
 
@@ -117,6 +118,7 @@ const char* status_text(int code) {
         case 404: return "Not Found";
         case 405: return "Method Not Allowed";
         case 409: return "Conflict";
+        case 410: return "Gone";
         case 413: return "Payload Too Large";
         case 428: return "Precondition Required";
         case 429: return "Too Many Requests";
@@ -563,6 +565,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
         if (!r.etag.empty()) {
             hdr += "ETag: " + r.etag + "\r\n";
         }
+        if (r.retry_after_sec > 0) hdr += "Retry-After: " + std::to_string(r.retry_after_sec) + "\r\n";
         hdr += "Connection: close\r\n\r\n";
         send_all(cfd, hdr.data(), hdr.size());
         if (!r.body.empty()) {
@@ -601,8 +604,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     {
         const auto hd = api::host_origin_decision({port_, meta.http10, req.host, req.origin, sec_fetch_site});
         if (hd != api::HostOriginResult::ok) {
-            refuse(HttpResponse::json(std::string("{\"error\":\"") + api::host_origin_code(hd) + "\"}",
-                                      api::host_origin_status(hd)));
+            refuse(api::v1::refusal_response(req.path, api::host_origin_status(hd), api::host_origin_code(hd)));
             return;
         }
     }
@@ -764,7 +766,7 @@ void HttpWsServer::handle_connection(std::shared_ptr<ConnSlot> slot) {
     }
     const size_t max_body = route.body_limit;
     if (content_length > max_body) {
-        refuse(HttpResponse::json("{\"error\":\"body_too_large\"}", 413));
+        refuse(api::v1::refusal_response(req.path, 413, "body_too_large"));
         return;
     }
 
