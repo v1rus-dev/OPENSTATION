@@ -180,3 +180,40 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleDebug --no-daemon
+
+  launcher-next:
+    name: Launcher-next Gradle checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install compileSdk 37.1
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.1"
+
+      # Одноразовый ключ только для проверки сборки release; секретов нет, APK не публикуются.
+      - name: Create disposable CI keystore
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass ci-disposable -keypass ci-disposable \
+            -alias ci -keyalg RSA -keysize 2048 -validity 2 -dname "CN=OpenStation CI (disposable)"
+          {
+            echo "OPENSTATION_KEYSTORE_PATH=$RUNNER_TEMP/ci.jks"
+            echo "OPENSTATION_KEYSTORE_PASS=ci-disposable"
+            echo "OPENSTATION_KEY_ALIAS=ci"
+            echo "OPENSTATION_KEY_PASS=ci-disposable"
+          } >> "$GITHUB_ENV"
+
+      - name: Build and test launcher-next
+        working-directory: launcher-next
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug assembleRelease testDebugUnitTest lint --no-daemon
+
+      - name: Launcher-next checks (source, release APK dex, Python tests)
+        run: python3 tools/launcher_build/ci_checks.py
