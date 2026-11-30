@@ -10,7 +10,7 @@
 - [x] T-2 — Baseline контракта и производительности (со smoke ≥ 60 с)
 - [x] T-2b — Spike режима каталога 0711 (+ владелец и режим каталога в эмуляторе)
 - [x] T-3 — Эталоны setup-JSON (до правок ассистента), sim-флаг и флаги сборки
-- [ ] T-4 — Удаление root-shell у LLM
+- [x] T-4 — Удаление root-shell у LLM
 - [ ] T-4b — SSRF-guard для `fetch_url` и `http_request`
 - [ ] T-5 — Конфиг: `security`/`ui`, признак обновления, `agentMode` (+ минимальные `secrets_store`/`audit_log`)
 - [ ] T-6 — Политика ADB в демоне
@@ -25,6 +25,11 @@
 - [ ] T-13 — `m0-deltas.json` (проверка), эмуляторный e2e
 - [ ] T-14 — CI и release-проверки (включая проверку тестового vendor-корня)
 - [ ] T-15 — Документация и спецификация
+
+## Pre-existing test failures (tracked)
+Подтверждено на чистом `a78d326` (worktree, ASan+UBSan, host): падают независимо от M0, не чинятся в M0.
+- `alsa_card_discovery_test`: AddressSanitizer global-buffer-overflow, READ of size 154 в `daemon/tests/alsa_card_discovery_test.cpp:90` (ошибка в самом тесте).
+- `timezone_db_test`: `Assertion timezone_in_db("Europe/Moscow", db) failed` (`daemon/tests/timezone_db_test.cpp:7`; в хост-окружении нет tz-базы).
 
 ## Milestone status
 - closed-emulator: no (AC-8 для станций без ТВ остаётся открытым до SAMPLES-1)
@@ -68,3 +73,4 @@
 - T-2 (доработка, найдено в T-2b): replay после рестарта демона давал расхождения (apps — кэш лаунчера, громкость — состояние аудио эмулятора, lat/lon — геолокация по IP, lastWeather — появляется после первого запроса погоды). Добавлены маски и warm-up `GET /api/weather?silent=1` в capture/replay; baseline переснят, capture-vs-capture 0 расхождений.
 - T-2b: 0711 на каталоге и 0600 на файлах не ломают `pm install` из `pending_apks/`/`ota_tmp/` (root); сохранение конфига демоном сбрасывает режим `config.json` в 0666 — нужен `fchmod 0600` в `save_atomic` (T-9); исходный режим каталога в эмуляторе 0777 root:root.
 - T-3: `--dump-setup-json` печатает `{"tools":[sorted],"setup":{"setup":{...}}}` (build_setup_json сам возвращает обёртку `setup`); 4 эталона: agent on/off = 35/33 инструмента без плагинов, +1 с `fixture_plugin_echo`; повтор пробы в эмуляторе байт-в-байт идентичен после `<DT>`. Маркер SAS по умолчанию 6 (в плане значение не задано; CMake `OPENSTATION_SAS_DIGITS`), опции `OPENSTATION_DEV_AGENT_SHELL`/`OPENSTATION_ALLOW_ANON_LOOPBACK` добавлены уже сейчас (OFF), флаги идут как `=0/1` через `target_compile_definitions`. Sim: файл `sim_mode` проверяется на каждый вызов (showPopup true -> false без рестарта); выход с кодом 2 вне qemu покрыт только host-тестом `sim_target_allowed` (в эмуляторе `ro.kernel.qemu` не переопределить). Replay сразу после рестарта демона даёт расхождения в ota/bootanim.remote* (фоновая проверка OTA) — 0 расхождений через ~30-60 с после старта. Хост-ctest: `alsa_card_discovery_test` (ASan, global-buffer-overflow в тесте) и `timezone_db_test` падают независимо от T-3; `wake_word_tokens.hpp` не собирался на новом GCC без `<cstdint>` — добавлен include.
+- T-4: `build_tool_declarations` (+`make_prop`/`make_enum_prop`/`make_func_decl`) вынесены в `assistant/tool_declarations.{hpp,cpp}` дословно (495 строк перенесены, добавлены только обёртка и вызов). Флаги сборки всегда определены как 0/1 (`build_flags.hpp`), поэтому вместо `#ifdef` используется `#if OPENSTATION_DEV_AGENT_SHELL` (иначе `#ifdef` был бы всегда истинным). `--list-tools` печатает имена статических инструментов при принудительном `agent_mode=true`. Setup-JSON в эмуляторе vs эталоны T-3: только удалены `shell_exec`/`adb_exec`, "РЕЖИМ АГЕНТА", подсказки "никогда не перезапускай через shell_exec/adb_exec" (системный промпт и описание `device_power`) и фрагменты дефолтного `system_prompt` ("полный root-доступ и ", " shell_exec,"). Строка "У тебя ЕСТЬ полный root-доступ ко всей колонке…" в `build_setup_json` оставлена без изменений (вне плана; общий текст про доступ к колонке, а не про shell-инструмент). Replay после T-4 требует свежий дефолтный конфиг (в сохранённом `config.json` остаётся старый промпт и дельты `systemPrompt` не видно); старый конфиг эмулятора лежит как `config.json.pre-t4`. В launcher `gradle testDebugUnitTest` офлайн недоступен (нет junit в кэше), проверена только `assembleDebug`; распознавание сохранённых старых промптов в `AssistantPersonalities.keyForPrompt` сохранено.

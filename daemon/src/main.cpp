@@ -2,6 +2,7 @@
 #include "assistant/assistant_manager.hpp"
 #include "assistant/focus_helper_dex.hpp"
 #include "assistant/timer_manager.hpp"
+#include "assistant/tool_declarations.hpp"
 #include "assistant/tls_ws_client.hpp"
 #include "assistant/proxy_selector.hpp"
 #include "build_flags.hpp"
@@ -257,6 +258,20 @@ int main(int argc, char** argv) {
             out["tools"] = std::move(names_v);
             out["setup"] = std::move(setup);
             printf("%s\n", out.dump(2).c_str());
+            return 0;
+        }
+        if (strcmp(argv[i], "--list-tools") == 0) {
+            // Static tool names (no plugins), agent_mode forced on so a leaked shell tool would show up.
+            using namespace openstation;
+            AssistantConfig acfg;
+            acfg.agent_mode = true;
+            json::Value decls = build_tool_declarations(acfg, false);
+            std::vector<std::string> names;
+            for (auto& d : decls.arr_val) {
+                if (auto* nm = d.get("name"); nm && nm->is_str()) names.push_back(nm->as_str());
+            }
+            std::sort(names.begin(), names.end());
+            for (auto& n : names) printf("%s\n", n.c_str());
             return 0;
         }
         if (strcmp(argv[i], "--list-build-flags") == 0) {
@@ -2366,6 +2381,7 @@ int main(int argc, char** argv) {
             return res;
         }
 
+#if OPENSTATION_DEV_AGENT_SHELL
         if (name == "shell_exec") {
             bool agent_on = false;
             {
@@ -2464,6 +2480,7 @@ int main(int argc, char** argv) {
             res["output"] = Value::make_str(sr.output);
             return res;
         }
+#endif
 
         if (name == "draw_led_icon") {
             std::string icon = args.get("icon") ? args.get("icon")->as_str("star") : "star";

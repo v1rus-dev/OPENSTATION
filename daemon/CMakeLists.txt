@@ -196,6 +196,13 @@ if(OPENSTATION_BUILD_TESTS)
         src/config.cpp
     )
 
+    openstation_add_test(tool_declarations_test
+        tests/tool_declarations_test.cpp
+        src/assistant/tool_declarations.cpp
+    )
+    target_compile_definitions(tool_declarations_test PRIVATE
+        OPENSTATION_TEST_VECTORS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
+
     if(UNIX AND NOT APPLE)
         openstation_add_test(framebuffer_scroll_test
             tests/framebuffer_scroll_test.cpp

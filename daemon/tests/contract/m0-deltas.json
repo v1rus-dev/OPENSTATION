@@ -1,0 +1,9 @@
+{
+  "get_status": [
+    {
+      "path": "config.assistant.systemPrompt",
+      "ac": "AC-2",
+      "note": "T-4: default assistant system prompt no longer mentions shell_exec or full root access (removed LLM root-shell)."
+    }
+  ]
+}

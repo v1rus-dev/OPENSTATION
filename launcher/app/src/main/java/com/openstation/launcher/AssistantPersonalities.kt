@@ -2,7 +2,7 @@ package com.openstation.launcher
 
 internal object AssistantPersonalities {
     private const val UNIVERSAL_PROMPT =
-        "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps."
+        "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps."
     private const val UNIVERSAL_ALT_PREFIX =
         "Ты — голосовой ассистент Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max"
 
@@ -42,6 +42,8 @@ internal object AssistantPersonalities {
         if (clean.isEmpty()) return ""
         presets.firstOrNull { it.third == clean }?.let { return it.first }
         if (clean.startsWith(UNIVERSAL_ALT_PREFIX) ||
+            clean.contains("с открытой прошивкой OpenStation Max (живой доступ в интернет)") ||
+            // Prompts saved before the root-shell removal still carry the old claim; keep recognizing them.
             clean.contains("с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет)")
         ) {
             return "universal"

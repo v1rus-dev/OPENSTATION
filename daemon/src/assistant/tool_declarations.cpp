@@ -1,4 +1,5 @@
 #include "assistant/tool_declarations.hpp"
+#include "build_flags.hpp"
 
 namespace openstation {
 
@@ -131,7 +132,11 @@ json::Value build_tool_declarations([[maybe_unused]] const AssistantConfig& c, b
         p["action"] = make_enum_prop("Screen or daemon lifecycle action", {"screen_wake", "screen_sleep", "restart_daemon"});
         decls.push(make_func_decl(
             "device_power",
-            "Wake/sleep the TV/display (screen_wake, screen_sleep) or safely restart the openstationd daemon (restart_daemon). Always call action='restart_daemon' when the user asks to restart/reboot the daemon, voice assistant service, or openstationd; never kill openstationd via shell_exec/adb_exec.",
+            "Wake/sleep the TV/display (screen_wake, screen_sleep) or safely restart the openstationd daemon (restart_daemon). Always call action='restart_daemon' when the user asks to restart/reboot the daemon, voice assistant service, or openstationd"
+#if OPENSTATION_DEV_AGENT_SHELL
+            "; never kill openstationd via shell_exec/adb_exec"
+#endif
+            ".",
             std::move(p),
             {"action"},
             nb));
@@ -472,6 +477,7 @@ json::Value build_tool_declarations([[maybe_unused]] const AssistantConfig& c, b
             nb));
     }
 
+#if OPENSTATION_DEV_AGENT_SHELL
     if (c.agent_mode) {
         {
             Value p = Value::make_obj();
@@ -496,6 +502,8 @@ json::Value build_tool_declarations([[maybe_unused]] const AssistantConfig& c, b
                 nb));
         }
     }
+
+#endif
 
     decls.push(make_func_decl(
         "stop_assistant",
