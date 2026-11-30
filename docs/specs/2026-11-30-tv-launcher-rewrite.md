@@ -33,7 +33,7 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 
 | Фаза | Содержание | AC |
 |---|---|---|
-| **L0 — основание** | baseline и протокол замеров; сборка и подпись; варианты `legacy`/`next`; модули; `DaemonClient`; настройки; каталог экранов; матрица паритета; сетевая политика | AC-101…AC-106, AC-141…AC-143 |
+| **L0 — основание** | baseline и протокол замеров; сборка и подпись; отдельный проект `launcher-next/` и заморозка `launcher/`; модули; `DaemonClient`; настройки; каталог экранов; матрица паритета; сетевая политика | AC-101…AC-106, AC-141…AC-143 |
 | **L1 — оболочка** | дизайн-система; фокус и навигация; диалоги; главный экран; приложения; заставка; ранняя проверка Compose на устройстве | AC-107…AC-113, AC-144, AC-145 |
 | **L2 — плеер** | процесс `:player`; контракт MediaSession; EQ/DSP; экран музыки; приоритеты потоков | AC-114…AC-119 |
 | **L3 — ассистент и оверлеи** | оверлей ассистента; карточка результата; OSD; звонок будильника; служба станции | AC-120…AC-124, AC-146 |
@@ -41,7 +41,18 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 | **L4b — мастер и маркет** | мастер настройки; маркет | AC-126, AC-129 |
 | **L5 — удаление и приёмка** | удаление `legacy`; проверка паритета; бюджеты; AOT; обновление поверх | AC-132…AC-140 |
 
-**Переход со старого кода (AC-141).** Старый лаунчер замораживается как вариант сборки `legacy`, новый пишется в варианте `next`. В одном APK никогда нет двух плееров, двух слушателей UDP 8086 и двух `MediaSession`. `legacy` остаётся сборкой по умолчанию до L5, затем удаляется целиком. Логика, нужная новому коду, копируется в модули `next`; файлы `legacy` правятся только задачами платформенных вех (M0 T-11, T-12b). Лаунчерные задачи платформенных вех M2a–M4 выполняются в `next`; обязательная аутентификация на loopback (M3) не включается в прошивке, пока дефолтная сборка лаунчера — `legacy` (см. «Изменения платформенной спецификации»).
+**Переход со старого кода (AC-141; правка после утверждения, решение владельца 2026-11-30).** Новый лаунчер пишется с нуля как отдельный Gradle-проект `launcher-next/` со своим wrapper, каталогом версий и стеком (Compose for TV, AGP 9). Старый проект `launcher/` замораживается как есть (AGP 8.2.2, Gradle 8.5, Kotlin 1.9.22) и удаляется в L5. Далее в спецификации `next` — APK из `launcher-next/`, `legacy` — APK из `launcher/`. Оба APK имеют один `applicationId` `com.openstation.launcher`, поэтому на устройстве установлен только один из них: два плеера, два слушателя UDP 8086 и две `MediaSession` одновременно невозможны. Между проектами нет зависимостей: не-визуальная логика копируется из `launcher/` в модули `launcher-next/` с адаптацией. `launcher/` правится только критичными исправлениями (AC-141). `legacy` остаётся APK прошивки по умолчанию до L5; как прошивка выбирает APK — раздел «Сосуществование `launcher/` и `launcher-next/`». Лаунчерные задачи платформенных вех M2a–M4 выполняются в `launcher-next/`; обязательная аутентификация на loopback (M3) не включается в прошивке, пока APK лаунчера по умолчанию — `legacy` (см. «Изменения платформенной спецификации»).
+
+**Сосуществование `launcher/` и `launcher-next/`.**
+
+| Что | До L5 | После L5 |
+|---|---|---|
+| Сборка прошивки `scripts/build_firmware.ps1` | параметр `-Launcher legacy\|next`, по умолчанию `legacy`: `legacy` собирается как сейчас (`launcher/`, `assembleRelease`), `next` — собственным wrapper `launcher-next\gradlew.bat assembleRelease` | параметр убран, всегда `launcher-next/` |
+| Деплой `scripts/deploy.ps1` (сборка из исходников) | тот же параметр `-Launcher`, по умолчанию `legacy` | параметр убран |
+| Имя APK в `firmware/` и `manifest.json` | `OpenStationLauncher.apk`, ключ `launcher` — для обоих проектов, поэтому `build_service_images.ps1` и OTA не меняются | без изменений |
+| Проверка подписи (AC-102) | для `next` обязательна; для `legacy` печатается подписант и предупреждение о debug-ключе, сборка не прерывается (поведение `legacy` не меняется) | обязательна |
+| CI | job `android-apps` (`launcher/` и `ime/`) не меняется; новый job `launcher-next` | job `launcher-next`; шаги `launcher/` удалены |
+| Устройство | `next` ставится поверх `legacy`, подписанной тем же ключом (`versionCode` `next` больше, AC-102, AC-140); обратный переход — только удалением (`adb uninstall`, настройки теряются) | только `next` |
 
 **Что значит «готово».** Разработка завершается статусом `closed-emulator`: все AC зелёные в эмуляторе и на эталонном устройстве (Mi Box 4) по таблице ниже. Станция не прошивается до этапа 7 общего плана (`docs/plans/roadmap.md`); проверки LH-1…LH-4 выполняются там одним заходом и дают `closed-hw`.
 
@@ -88,25 +99,25 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 
 ### L0 — основание
 
-- [ ] **AC-101 — Baseline и контракт до правок.** До любого изменения кода лаунчера в `docs/plans/tv-launcher-rewrite/` сохранены:
+- [ ] **AC-101 — Baseline и контракт до правок.** До любой правки `launcher/` (включая критичные исправления, AC-141) и до первого замера `next` в `docs/plans/tv-launcher-rewrite/` сохранены:
   - `baseline.md`: метрики старого лаунчера по протоколу замеров на эталонном устройстве и в эмуляторе (кадры, холодный старт, PSS на главном экране и при воспроизведении, простой, underrun, размер APK); модель (Mi Box 4), версия Android и частота обновления дисплея эталонного устройства, способ подключения источника API демона; результат спайка по счётчику underrun;
   - `daemon-contract.md`: HTTP-пути и UDP-команды лаунчера (по аудиту §5), сверенные с `docs/api/legacy-routes.md` и кодом демона (порты 8086, 8087, 8092); все ключи, которые старый лаунчер пишет через `POST /api/config`; имена компонентов лаунчера, на которые ссылаются демон и скрипты (`.MainActivity`, `.YandexMusicActivity`, `.MarketActivity`, `.RemoteSetupActivity`, `.StationAudioService`).
-- [ ] **AC-102 — Сборка и подпись.**
-  - Gradle wrapper зафиксирован; версии — в `gradle/libs.versions.toml`; Kotlin 2.x с плагином `org.jetbrains.kotlin.plugin.compose`; AGP обновлён до совместимой стабильной версии.
-  - `release`: R8 и `shrinkResources` включены; правила R8 лежат в репозитории и вырезают вызовы `Log.v` и `Log.d`.
+- [ ] **AC-102 — Сборка и подпись (`launcher-next/`).**
+  - Gradle wrapper `launcher-next/` зафиксирован (`distributionSha256Sum`); версии — в `launcher-next/gradle/libs.versions.toml`; Kotlin 2.x с плагином `org.jetbrains.kotlin.plugin.compose`, версия Kotlin задана явно; AGP — стабильная версия, совместимая с одобренным `compose-bom` (выбирается спайком в плане L0). `launcher/` остаётся на прежних AGP 8.2.2, Gradle 8.5, Kotlin 1.9.22.
+  - `release`: R8 и `shrinkResources` включены; правила R8 лежат в `launcher-next/` и вырезают вызовы `Log.v` и `Log.d`.
   - `release` без keystore падает с понятной ошибкой; запасной подписи debug-ключом нет.
-  - CI собирает `assembleNextRelease` с одноразовым ключом, созданным в самой задаче CI; такие APK не публикуются. Ключ `release` читается из переменных `OPENSTATION_KEYSTORE_PATH`, `OPENSTATION_KEYSTORE_PASS`, `OPENSTATION_KEY_ALIAS`, `OPENSTATION_KEY_PASS`; keystore лежит вне репозитория. SHA-256 отпечаток сертификата форка хранится в репозитории (`launcher/signing/release-cert.sha256`); `scripts/build_firmware.ps1` после сборки выполняет `apksigner verify --print-certs` и падает, если подписант — `CN=Android Debug`, ключ CI или отпечаток не совпал с сохранённым.
-  - `applicationId`, `minSdk 26`, `targetSdk 28` не меняются; `versionCode` больше 55.
-  - CI: сборка обоих вариантов, `testNextDebugUnitTest`, `testLegacyDebugUnitTest`, `lint` зелёные.
-- [ ] **AC-141 — Варианты `legacy` и `next`.**
-  - Product flavor `legacy`: весь текущий код и ресурсы перенесены в `app/src/legacy/` без изменения содержимого; манифест `legacy` объявляет прежние компоненты. Сборка `legacy` проходит прежние unit-тесты и дымовую проверку в эмуляторе (запуск, главный экран, музыка, мастер открываются).
-  - Product flavor `next`: новые компоненты и модули. В dex-файлах `next` нет ни одного класса из `app/src/legacy/` (проверка по списку классов `apkanalyzer dex packages`).
-  - Общий `app/src/main/` содержит только то, что нужно обоим вариантам.
+  - CI собирает release `launcher-next/` с одноразовым ключом, созданным в самой задаче CI; такие APK не публикуются. Ключ `release` читается из переменных `OPENSTATION_KEYSTORE_PATH`, `OPENSTATION_KEYSTORE_PASS`, `OPENSTATION_KEY_ALIAS`, `OPENSTATION_KEY_PASS`; keystore лежит вне репозитория. SHA-256 отпечаток сертификата форка хранится в репозитории (`launcher-next/signing/release-cert.sha256`); `scripts/build_firmware.ps1` при `-Launcher next` после сборки выполняет `apksigner verify --print-certs` и падает, если подписант — `CN=Android Debug`, ключ CI или отпечаток не совпал с сохранённым.
+  - `applicationId`, `minSdk 26`, `targetSdk 28` — как в `launcher/`; `versionCode` `next` начинается со 100 и всегда больше `versionCode` `legacy` (критичные исправления `launcher/` повышают его не выше 99).
+  - CI: новый job `launcher-next` — сборка debug и release, unit-тесты всех модулей, `lint` зелёные; job `android-apps` для `launcher/` и `ime/` не меняется.
+- [ ] **AC-141 — Проект `launcher-next/` и заморозка `launcher/`.**
+  - `launcher-next/` — самостоятельный Gradle-проект: свои `settings.gradle.kts`, wrapper, `gradle/libs.versions.toml`. В его сборочных файлах нет ссылок на `launcher/` (`includeBuild`, `srcDir`, project-зависимостей); проверка — скрипт по `launcher-next/**/*.gradle.kts` и `settings.gradle.kts`.
+  - Копии логики из `launcher/` лежат в пакетах модулей `launcher-next/`; в dex `next` нет ни одного класса с тем же полным именем, что у класса из `launcher/app/src/main/` (проверка по списку классов `apkanalyzer dex packages --defined-only`).
+  - `launcher/` заморожен с коммита заморозки (хеш фиксируется в плане L0): каждая последующая правка `launcher/` — критичное исправление (падение, безопасность, сломанная сборка прошивки) или задача платформенной вехи, записанная в журнал плана с причиной; новых функций и смены инструментов сборки в `launcher/` нет. `legacy` продолжает собираться и проходить свои unit-тесты в job `android-apps`.
   - Имена компонентов из `daemon-contract.md` в `next` сохраняются: `MainActivity` — настоящая Activity; `.YandexMusicActivity`, `.MarketActivity`, `.RemoteSetupActivity` — `activity-alias` на `MainActivity`, открывающие соответствующий экран; `.StationAudioService` — служба процесса UI (AC-124), принимающая прежние Intent-команды.
-- [ ] **AC-103 — Модули и границы.** Модули Gradle: `:app` (UI и службы процесса UI), `:design` (токены и компоненты), `:daemon` (клиент демона), `:player-api` (имена команд, действий и ключей), `:player` (служба плеера и логика Яндекс Музыки).
+- [ ] **AC-103 — Модули и границы.** Модули Gradle проекта `launcher-next/`: `:app` (UI и службы процесса UI), `:design` (токены и компоненты), `:daemon` (клиент демона), `:player-api` (имена команд, действий и ключей), `:player` (служба плеера и логика Яндекс Музыки).
   - `:design`, `:daemon`, `:player-api` не зависят от `:app` и `:player`. `:player` не зависит от Compose и `:design`.
   - `:app` зависит от `:player-api` и подключает `:player` как `runtimeOnly`: классы плеера недоступны коду UI при компиляции.
-  - Проверка: граф зависимостей Gradle; grep — литералы `127.0.0.1` и порты демона встречаются только в `:daemon` (вариант `next`).
+  - Проверка: граф зависимостей Gradle; grep — литералы `127.0.0.1` и порты демона в `launcher-next/` встречаются только в `launcher-next/daemon`.
 - [ ] **AC-104 — `DaemonClient`.** Спецификация платформы меняется: клиент создаётся здесь, в L0 (см. «Изменения платформенной спецификации»).
   - Типизированные методы для всех путей из `daemon-contract.md`; хост, порты и таймауты определены в одном месте.
   - Все вызовы вне главного потока. Результат — успех либо типизированная ошибка: нет связи, таймаут, HTTP-код, ошибка разбора, а также «не авторизован» (401), «нужно подтверждение» (428), «запрещено» (403), а также 409 `confirmation_busy` и 429 (cooldown step-up) — до M2a демон их не возвращает, типы нужны, чтобы M2a не менял экраны; состояния 428/409/429 на экране — в AC-128.
@@ -280,7 +291,7 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 
 ### L5 — удаление и приёмка
 
-- [ ] **AC-132 — Старый код удалён.** Вариант `legacy`, каталог `app/src/legacy/` (включая спрайты `drawable-nodpi`, `saver_earth.mp4`, шрифты `ys_*.ttf`, мёртвый `YandexMusicServer`) и его тесты удалены; product flavors убраны; grep по именам классов `LiquidGlassKit`, `AliceOrbView`, `SpatialScreensaverOverlay`, `WizardVisualViews`, `VideoBackdropView`, `AnimatedSpriteHelper`, `SpriteIcons`, `HomeEqWidgetController` пуст; в `:app` нет наследников `android.view.View`.
+- [ ] **AC-132 — Старый код удалён.** Каталог `launcher/` удалён целиком (включая спрайты `drawable-nodpi`, `saver_earth.mp4`, шрифты `ys_*.ttf`, мёртвый `YandexMusicServer`, тесты и wrapper 8.5); прошивка и деплой собирают только `launcher-next/` (параметр `-Launcher` убран), шаги `launcher/` в CI и тесты скриптов, ссылающиеся на `launcher/`, удалены или переведены на `launcher-next/`; grep по именам классов `LiquidGlassKit`, `AliceOrbView`, `SpatialScreensaverOverlay`, `WizardVisualViews`, `VideoBackdropView`, `AnimatedSpriteHelper`, `SpriteIcons`, `HomeEqWidgetController` по репозиторию (кроме `docs/`) пуст; в `launcher-next/app` нет наследников `android.view.View`. Каталог `launcher-next/` не переименовывается.
 - [ ] **AC-133 — Паритет подтверждён.** Каждая строка `parity.md` со статусом «сохранена» или «перенесена» проверена в эмуляторе и отмечена; непроверенных строк нет.
 - [ ] **AC-134 — Плавность и старт.** На эталонном устройстве по протоколу замеров:
   - сценарий навигации: доля медленных кадров и p95 не хуже baseline и не выше порогов AC-144; кадров дольше 150 мс нет;
@@ -328,7 +339,7 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 
 ## Перенос логики
 
-Источник — `app/src/legacy/`; в `next` попадают копии, оригиналы не меняются.
+Источник — замороженный `launcher/app/src/main/`; в `launcher-next/` попадают копии с адаптацией (в пакеты модулей, AC-141), оригиналы не меняются. Ссылок между проектами нет.
 
 | Логика | Куда |
 |---|---|
@@ -344,11 +355,11 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 
 ## Изменения платформенной спецификации
 
-Вносятся записью в её Change log при утверждении этой спецификации:
-- AC-42a: `DaemonClient` создаётся в L0 этой спецификации в модуле `launcher/daemon`; проверка «`127.0.0.1:8080` только в клиенте» относится к этому модулю. M2a добавляет в него токен, перечитывание при 401 и обработку 428/403. Токен читают оба процесса лаунчера, каждый своим экземпляром клиента.
+Вносятся записью в её Change log при утверждении этой спецификации (пути обновлены правкой после утверждения: отдельный проект `launcher-next/`):
+- AC-42a: `DaemonClient` создаётся в L0 этой спецификации в модуле `launcher-next/daemon`; проверка «`127.0.0.1:8080` только в клиенте» относится к этому модулю (файлы `DaemonClient.kt` и `DaemonEndpoints.kt`). M2a добавляет в него токен, перечитывание при 401 и обработку 428/403. Токен читают оба процесса лаунчера, каждый своим экземпляром клиента.
 - AC-41b, AC-48, AC-49: экраны реализуются как экраны единственной Activity на Compose (компоненты из AC-131), а не отдельные Activity.
-- AC-8, AC-41a: после L5 проверяются на коде `next`. Путь проверки AC-41a и AC-43 расширяется до `launcher/{app/src/legacy,app/src/next,app/src/main,daemon}`; в `launcher/daemon` совпадение допустимо только в `DaemonClient`. AC-42a (поиск `127.0.0.1:8080`) — то же множество путей. AC-42b и AC-43 (токен WebView) применимы только если Open Question про Spotify решится в пользу WebView.
-- Порядок вех: все лаунчерные задачи M2a–M4 выполняются в варианте `next`, не в `legacy`; M3 (обязательная аутентификация на loopback) не включается в прошивке, пока дефолтная сборка лаунчера — `legacy` (либо L5 предшествует M3). GATT-сервер Improv (M4) — лаунчер/служба станции в `next`, см. Affected Modules.
+- AC-8, AC-41a: после L5 проверяются на коде `next`. Путь проверки AC-41a и AC-43: до L5 — `launcher/app/src/main` (замороженный `legacy`) и `launcher-next/*/src/main` (все модули); после L5 — только `launcher-next/*/src/main`. В `launcher-next/daemon` совпадение допустимо только в `DaemonClient.kt` и `DaemonEndpoints.kt`; в остальных модулях `launcher-next/` совпадений нет. AC-42a (поиск `127.0.0.1:8080`) — то же множество путей. AC-42b и AC-43 (токен WebView) применимы только если Open Question про Spotify решится в пользу WebView.
+- Порядок вех: все лаунчерные задачи M2a–M4 выполняются в `launcher-next/`, не в замороженном `launcher/`; M3 (обязательная аутентификация на loopback) не включается в прошивке, пока APK лаунчера по умолчанию в `build_firmware.ps1` — `legacy` (либо L5 предшествует M3). GATT-сервер Improv (M4) — служба станции в `launcher-next/app`, см. Affected Modules.
 - AC-31a (отклонение, решение владельца 2026-11-30, политика M1): нативному токену лаунчера разрешены `POST system/dns` (`local_admin`, без step-up) и `POST system/wifi_adb` (всегда со step-up, даже для нативного токена). Список `local_admin` и колонка `callers` в `docs/api/legacy-routes.md` обновляются. Владелец принял (2026-11-30) решение не переносить приветственное шоу: `system/startup_show` убирается из списка `local_admin`.
 - AC-48: список диалогов лаунчера и тайм-аут 30 с — единый источник `ConfirmDialogPolicy` (AC-145 этой спецификации).
 
@@ -360,7 +371,7 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 | P2 | Xiaomi Mi Box 4 (Android 9) с отладкой по сети и доступом по adb; на хосте эмуляция демона и `adb reverse` (протокол замеров) | владелец | замеры в эмуляторе, AC-144 помечается как неподтверждённый, риск уходит в LH-1 |
 | P3 | Дизайн экранов, которых нет в прототипе: `docs/design/tv-launcher-screens.md` в токенах Paper × Signal. Для каждого экрана: раскладка, состояния, начальный фокус, поведение Back, тексты ошибок, длинные списки. Пишется по фазам, владелец утверждает до реализации | исполнитель, владелец | фаза не начинается |
 | P4 | Baseline AC-101 | исполнитель | правки `launcher/` не начинаются |
-| P5 | Задачи M0 в `launcher/` (T-11, T-12b) закоммичены до переноса кода в `legacy` | исполнитель | AC-141 не начинается |
+| P5 | Задачи M0 в `launcher/` (T-11, T-12b) закоммичены до заморозки `launcher/` | исполнитель | заморозка (AC-141) не фиксируется |
 | P6 | Системная экранная клавиатура установлена и включена (`com.openstation.ime` на прошивке, стандартная в эмуляторе) | прошивка | поиск и вход через WebView недоступны |
 
 ## Dependencies
@@ -374,7 +385,7 @@ related: docs/specs/2026-11-30-platform-foundation-secure-api.md
 | `androidx.activity:activity-compose` | 1.13.0 | хост Compose, `BackHandler` |
 | `io.coil-kt.coil3:coil-compose` | 3.6.3 | обложки, обои, изображения маркета |
 | `org.jetbrains.kotlinx:kotlinx-coroutines-android` | версия из графа Compose | прямое объявление транзитивной зависимости |
-| Kotlin 2.x, плагин Compose, AGP, Gradle | последние стабильные совместимые | инструменты сборки |
+| Kotlin 2.x, плагин Compose, AGP, Gradle | последние стабильные совместимые (связка — по спайку плана L0) | инструменты сборки `launcher-next/`; `launcher/` не меняется |
 
 OSV: уязвимостей в основных артефактах нет (`docs/research/2026-11-30-launcher-stack-research.md`).
 
@@ -384,18 +395,19 @@ OSV: уязвимостей в основных артефактах нет (`do
 
 | Путь | Изменение | Примечание |
 |---|---|---|
-| `launcher/settings.gradle.kts`, `launcher/build.gradle.kts`, `launcher/gradle/` | Modified / New | модули, wrapper, каталог версий |
-| `launcher/app/src/legacy/` | Moved | весь текущий код и ресурсы; удаляется в L5 |
-| `launcher/app/src/next/`, `launcher/app/src/main/` | New | `MainActivity`, экраны, `OverlayService`, `StationAudioService`, `VoiceAssistActivity`, `BootReceiver`, каталог (debug) |
-| `launcher/design/`, `launcher/daemon/`, `launcher/player-api/`, `launcher/player/` | New | модули |
-| `daemon/src/ota/ota_manager.cpp`, `scripts/deploy.ps1` | Modified | AOT-компиляция (AC-139) |
-| `scripts/build_firmware.ps1`, `launcher/signing/release-cert.sha256` | Modified / New | wrapper, вариант сборки, проверка подписи по сохранённому отпечатку |
+| `launcher/` | Frozen, Deleted (L5) | без изменений, кроме критичных исправлений (AC-141); удаляется целиком в L5 (AC-132) |
+| `launcher-next/settings.gradle.kts`, `launcher-next/build.gradle.kts`, `launcher-next/gradle/` (wrapper, `libs.versions.toml`) | New | самостоятельный проект, стек по спайку |
+| `launcher-next/app/` | New | `MainActivity`, экраны, `OverlayService`, `StationAudioService`, `VoiceAssistActivity`, `BootReceiver`; каталог — в `src/debug/` |
+| `launcher-next/design/`, `launcher-next/daemon/`, `launcher-next/player-api/`, `launcher-next/player/` | New | модули |
+| `daemon/src/ota/ota_manager.cpp` | Modified | AOT-компиляция (AC-139) |
+| `scripts/build_firmware.ps1`, `scripts/deploy.ps1` | Modified | параметр `-Launcher legacy\|next` (по умолчанию `legacy` до L5), сборка `launcher-next/` своим wrapper, проверка подписи; `deploy.ps1` — также AOT (AC-139) |
+| `launcher-next/signing/release-cert.sha256` | New | сохранённый отпечаток сертификата форка |
 | `docs/migration-from-upstream.md` | New | миграция с апстрима (AC-140) |
-| GATT-сервер Improv (платформенный M4) в `launcher/app/src/next/` | New (M4) | служба станции процесса UI; в этой спецификации не реализуется, задача платформы |
+| GATT-сервер Improv (платформенный M4) в `launcher-next/app/` | New (M4) | служба станции процесса UI; в этой спецификации не реализуется, задача платформы |
 | `tools/launcher_perf/`, `tools/launcher_nav/` | New | замеры, обход, скриншоты |
 | `docs/plans/tv-launcher-rewrite/`, `docs/design/tv-launcher-screens.md` | New | baseline, контракт, паритет, план, дизайн экранов |
 | `docs/specs/2026-11-30-platform-foundation-secure-api.md` | Modified | Change log |
-| `.github/workflows/ci.yml` | Modified | сборка и тесты лаунчера |
+| `.github/workflows/ci.yml` | Modified | новый job `launcher-next`; job `android-apps` (`launcher/`, `ime/`) не меняется до L5 |
 
 ## Technical Approach
 
@@ -444,7 +456,7 @@ OSV: уязвимостей в основных артефактах нет (`do
 | Решение | Почему | Отвергнуто |
 |---|---|---|
 | Compose for TV | выбор владельца; меньше кода, фокус из коробки | View + RecyclerView; голые View |
-| Варианты сборки `legacy` и `next`, копирование логики | исключает два плеера и два слушателя в одном APK; старый код остаётся рабочим эталоном до L5 | постепенная замена внутри одного кода |
+| Отдельный проект `launcher-next/` с тем же `applicationId`, `launcher/` заморожен, копирование логики (решение владельца 2026-11-30, после утверждения) | новый стек (AGP 9, Compose, `compileSdk 37.1`) без перевода старого кода на AGP 9 и R8; рабочая прошивка не зависит от новой сборки; старый код остаётся эталоном до L5 | варианты `legacy`/`next` в одном проекте (требуют перевести `legacy` на AGP 9 и R8); постепенная замена внутри одного кода |
 | Имена компонентов сохраняются через `activity-alias` | демон и скрипты ссылаются на них; демон не меняется | правка демона |
 | Плеер на `MediaPlayer`, без Media3 | переиспользование логики и особенности HAL | Media3 — пересмотр на этапе провайдеров музыки |
 | Два процесса, служба станции в процессе UI | меньше памяти; BLE и UDP нужны интерфейсу | три процесса |
@@ -456,7 +468,7 @@ OSV: уязвимостей в основных артефактах нет (`do
 | Пороги на эталонном устройстве: относительно baseline плюс абсолютные в AC-144 | эталон — Mi Box 4 с другим SoC; абсолютные цели станции — LH-1 | только абсолютные или только относительные |
 | Собственный release-ключ форка | APK апстрима подписан debug-ключом (`CN=Android Debug`) | debug-ключ |
 | Политика M1: `system/dns` без step-up, `system/wifi_adb` всегда со step-up | решение владельца 2026-11-30 | единый step-up для обоих |
-| Лаунчерные задачи M2a–M4 — в `next`; M3 не включается, пока `legacy` по умолчанию | иначе прошивка получит неработающий лаунчер | правка `legacy` под токен |
+| Лаунчерные задачи M2a–M4 — в `launcher-next/`; M3 не включается, пока `legacy` по умолчанию в прошивке | иначе прошивка получит неработающий лаунчер | правка замороженного `launcher/` под токен |
 
 ## Out of Scope
 
@@ -474,6 +486,7 @@ OSV: уязвимостей в основных артефактах нет (`do
 - **Диалоги подтверждения** защищают от случайного нажатия, но не от приложения, вызывающего API демона напрямую (до M2b).
 - **Плавность Compose на A53** подтверждается на эталонном устройстве (AC-144) и окончательно на станции (LH-1).
 - **Аудио-HAL Amlogic и скрытые API Bluetooth** проверяются только на станции (LH-2, LH-3).
+- **Два проекта до L5.** Критичное исправление логики, скопированной в `launcher-next/`, делается в обоих проектах; копия может разойтись с оригиналом. Журнал критичных исправлений `launcher/` в плане сверяется при каждом переносе логики.
 
 ## Open Questions
 
@@ -487,6 +500,7 @@ OSV: уязвимостей в основных артефактах нет (`do
 
 ## История изменений
 
+- Правка после утверждения ревизии 3 (2026-11-30, по решению владельца; `status: approved` и `revision: 3` сохраняются): новый лаунчер пишется с нуля как отдельный Gradle-проект `launcher-next/` с тем же `applicationId`, ролью HOME и `targetSdk 28`; `launcher/` заморожен (AGP 8.2.2, Gradle 8.5, только критичные исправления) и удаляется в L5. Изменены: таблица фаз (L0), «Переход со старого кода», новый раздел «Сосуществование `launcher/` и `launcher-next/`» (выбор APK прошивкой: `-Launcher legacy|next`, по умолчанию `legacy` до L5), AC-101 (момент снятия baseline), AC-102 (пути, CI-job, `versionCode` от 100), AC-141 (вместо вариантов сборки — отдельный проект и заморозка), AC-103 (модули `launcher-next/`), AC-132 (удаление `launcher/`), «Перенос логики», «Изменения платформенной спецификации» (пути AC-41a/AC-42a/AC-43, порядок вех), P5, Dependencies, Affected Modules, Decisions Made, Residual risks. Перевод `launcher/` на AGP 9 и R8 в `legacy` не выполняется.
 - Дополнение после утверждения ревизии 3 (2026-11-30, по решению владельца; `status: approved` и `revision: 3` сохраняются): AC-125 «Звук» — пункт «Голос станции» (виден, только если установлен хотя бы один голосовой пакет кроме встроенного; список голосов из API, выбор с прослушиванием примера). Зависит от платформенного AC-51 (M2b).
 - Ревизия 3, утверждена владельцем 2026-11-30 (`status: approved`): все строки-предложения таблицы «Убранные функции» приняты; правка по EQ — ручные полосы не убираются целиком, остаются пресеты и пользовательские пресеты ползунками (AC-125; заменяют «Кастом»); `startup_show` не переносится и убирается из `local_admin` платформы (из настроек «Подсветка и экран» убран «показ при запуске»).
 - Ревизия 3 (2026-11-30, статус draft): правки по ревью r2 — BLOCK-1 (полнота таблицы «Убранные функции», строки-предложения ждут решения владельца), MAJOR-1…5 (порядок вех M2a–M4, пути проверок платформенных AC-41a/43, политика подтверждений и ADB/DNS, миграция при смене подписи, настройки «Умный дом»/Gemini и мастер по AC-41a), MINOR-1…11; эталонное устройство — Mi Box 4. Решения владельца от 2026-11-30 отражены.
