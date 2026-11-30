@@ -1104,6 +1104,7 @@ json::Value OtaManager::get_status_json() const {
     o["busy"] = Value::make_bool(op_active_.load());
     o["autoCheck"] = Value::make_bool(cfg_.auto_check);
     o["repo"] = Value::make_str(cfg_.repo);
+    o["repoTrusted"] = Value::make_bool(ota_repo_trusted(cfg_.repo)); // AC-7
     o["branch"] = Value::make_str(cfg_.branch);
     o["installedVersion"] = Value::make_str(installed_version_);
     o["installedBuildTime"] = Value::make_str(installed_build_time_);

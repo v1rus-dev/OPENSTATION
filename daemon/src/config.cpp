@@ -103,7 +103,7 @@ std::string sanitize_github_repo(const std::string& raw) {
     if (slash == std::string::npos || slash == 0 || slash + 1 >= s.size() ||
         s.find('/', slash + 1) != std::string::npos || s.find("..") != std::string::npos ||
         s.size() > 128) {
-        return "Olegu621/OPENSTATION";
+        return kTrustedOtaRepo;
     }
     std::string owner = s.substr(0, slash);
     std::string repo = s.substr(slash + 1);
@@ -117,7 +117,7 @@ std::string sanitize_github_repo(const std::string& raw) {
         }
         return true;
     };
-    if (!valid_part(owner) || !valid_part(repo)) return "Olegu621/OPENSTATION";
+    if (!valid_part(owner) || !valid_part(repo)) return kTrustedOtaRepo;
     return s;
 }
 
@@ -561,6 +561,7 @@ json::Value DaemonConfig::to_json() const {
     Value uiv = Value::make_obj();
     uiv["lastRunVersion"] = Value::make_str(ui.last_run_version);
     uiv["securityNoticeShown"] = Value::make_bool(ui.security_notice_shown);
+    uiv["upgradeNoticeArmed"] = Value::make_bool(ui.upgrade_notice_armed);
     root["ui"] = std::move(uiv);
 
     return root;
@@ -803,6 +804,7 @@ void DaemonConfig::from_json(const json::Value& v) {
     if (auto* u = v.get("ui"); u && u->is_obj()) {
         if (auto* x = u->get("lastRunVersion"); x && x->is_str()) ui.last_run_version = x->as_str();
         if (auto* x = u->get("securityNoticeShown"); x && x->is_bool()) ui.security_notice_shown = x->as_bool();
+        if (auto* x = u->get("upgradeNoticeArmed"); x && x->is_bool()) ui.upgrade_notice_armed = x->as_bool();
     }
 
     sanitize_and_validate();
@@ -934,7 +936,8 @@ bool is_upgrade(bool existing_install, const std::string& last_run_version, cons
 
 const std::vector<std::string>& security_migration_ids() {
     static const std::vector<std::string> ids = {"agent_mode_reset_v1", "system_prompt_default_v1",
-                                                  "wyoming_disable_v1", "wifi_adb_reset_v1", "rc_local_adb_gate_v1"};
+                                                  "wyoming_disable_v1", "wifi_adb_reset_v1", "rc_local_adb_gate_v1",
+                                                  "ota_repo_fork_v1"};
     return ids;
 }
 
@@ -979,6 +982,10 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
                 // Pre-M0 builds could persist network.wifiAdbEnabled=true; reset once (AC-4).
                 // A later manual enable is kept because the id stays recorded.
                 cfg.network.wifi_adb_enabled = false;
+            } else if (id == "ota_repo_fork_v1") {
+                // Pre-fork installs pull OTA from upstream (AC-7); move to the fork once. Any other repo is the
+                // user's choice and stays (reported as ota.repoTrusted=false). A later manual switch back is kept.
+                if (cfg.ota.repo == kLegacyOtaRepo) cfg.ota.repo = kTrustedOtaRepo;
             }
             applied.push_back(id);
             audit_append("migration_applied", {{"id", id}});

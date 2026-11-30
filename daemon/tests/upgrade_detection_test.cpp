@@ -133,7 +133,7 @@ int main() {
         c.wyoming.enabled = true;
         c.network.wifi_adb_enabled = true;
         auto applied = run_security_migrations(c, true);
-        assert(applied.size() == 2);
+        assert(applied.size() == 3); // wyoming_disable_v1, wifi_adb_reset_v1, ota_repo_fork_v1
         assert(c.assistant.agent_mode == true);
         assert(c.wyoming.enabled == false && c.network.wifi_adb_enabled == false);
     }
@@ -156,6 +156,63 @@ int main() {
         pending.security.migrations.push_back(id);  // once recorded nothing changes
         assert(run_security_migrations(pending, true).empty());
         assert(std::count(pending.security.migrations.begin(), pending.security.migrations.end(), id) == 1);
+    }
+
+    // --- ota_repo_fork_v1 (T-10, AC-7) ---
+    {
+        assert(DaemonConfig().ota.repo == "v1rus-dev/OPENSTATION");     // fresh default
+        DaemonConfig legacy;                                           // upgrade from upstream: switched once
+        legacy.ota.repo = "Olegu621/OPENSTATION";
+        auto applied = run_security_migrations(legacy, true);
+        assert(legacy.ota.repo == "v1rus-dev/OPENSTATION");
+        assert(std::find(applied.begin(), applied.end(), "ota_repo_fork_v1") != applied.end());
+        legacy.ota.repo = "Olegu621/OPENSTATION";                       // manual switch back is kept
+        assert(run_security_migrations(legacy, true).empty());
+        assert(legacy.ota.repo == "Olegu621/OPENSTATION");
+        DaemonConfig custom;                                           // own repo is never touched
+        custom.ota.repo = "someone/else";
+        run_security_migrations(custom, true);
+        assert(custom.ota.repo == "someone/else");
+        DaemonConfig fresh;                                            // fresh install: untouched, id recorded
+        fresh.ota.repo = "Olegu621/OPENSTATION";
+        assert(run_security_migrations(fresh, false).empty());
+        assert(fresh.ota.repo == "Olegu621/OPENSTATION" && has(fresh, "ota_repo_fork_v1"));
+        assert(ota_repo_trusted("v1rus-dev/OPENSTATION"));
+        assert(!ota_repo_trusted("Olegu621/OPENSTATION") && !ota_repo_trusted("someone/else") && !ota_repo_trusted(""));
+        // A malformed repo falls back to the fork, not to upstream.
+        DaemonConfig bad;
+        json::Value v = json::Value::make_obj();
+        v["ota"]["repo"] = json::Value::make_str("not a repo");
+        bad.from_json(v);
+        assert(bad.ota.repo == "v1rus-dev/OPENSTATION");
+    }
+
+    // --- upgrade notice pending (T-12a, AC-8) ---
+    {
+        UiConfig ui;                                  // fresh install: never armed
+        arm_upgrade_notice(ui, false);
+        assert(!upgrade_notice_pending(ui));
+        arm_upgrade_notice(ui, true);                 // upgrade: pending until acknowledged
+        assert(upgrade_notice_pending(ui));
+        ui.security_notice_shown = true;              // POST /api/config {"ui":{"securityNoticeShown":true}}
+        assert(!upgrade_notice_pending(ui));
+        UiConfig done;                                // acknowledged earlier: a later upgrade does not re-arm
+        done.security_notice_shown = true;
+        arm_upgrade_notice(done, true);
+        assert(!upgrade_notice_pending(done));
+        // Survives a restart (config round-trip) while unacknowledged.
+        DaemonConfig a;
+        arm_upgrade_notice(a.ui, true);
+        json::Value parsed;
+        assert(json::Parser::parse(a.to_json().dump(2), parsed));
+        DaemonConfig b;
+        b.from_json(parsed);
+        assert(upgrade_notice_pending(b.ui));
+        b.ui.security_notice_shown = true;
+        assert(json::Parser::parse(b.to_json().dump(2), parsed));
+        DaemonConfig c;
+        c.from_json(parsed);
+        assert(!upgrade_notice_pending(c.ui));
     }
 
     // --- upgrade with agentMode=true ---

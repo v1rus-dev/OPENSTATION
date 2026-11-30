@@ -155,10 +155,16 @@ struct MqttConfig {
     bool discovery = true;
 };
 
+// AC-7: OTA comes from the fork by default; the pre-fork upstream repo is migrated once (ota_repo_fork_v1).
+inline constexpr const char* kTrustedOtaRepo = "v1rus-dev/OPENSTATION";
+inline constexpr const char* kLegacyOtaRepo = "Olegu621/OPENSTATION";
+// Pure. /api/status.ota.repoTrusted: only the fork itself is trusted; a user-chosen repo is kept as is.
+inline bool ota_repo_trusted(const std::string& repo) { return repo == kTrustedOtaRepo; }
+
 struct OtaConfig {
     bool auto_check = true;
     bool sync_bootanimation = true;
-    std::string repo = "Olegu621/OPENSTATION";
+    std::string repo = kTrustedOtaRepo;
     std::string branch = "main";
 };
 
@@ -191,6 +197,7 @@ struct SecurityConfig {
 struct UiConfig {
     std::string last_run_version;         // firmware version of the previous start ("" = unknown/legacy)
     bool security_notice_shown = false;   // upgrade notice acknowledged by the user
+    bool upgrade_notice_armed = false;    // set on an upgrade; keeps `pending` true across restarts until acknowledged
 };
 
 struct DaemonConfig {
@@ -277,6 +284,14 @@ bool detect_existing_install(bool loaded_cfg, const std::string& secrets_path, c
 
 // Pure: an upgrade needs an existing install and an unknown or older last_run_version.
 bool is_upgrade(bool existing_install, const std::string& last_run_version, const std::string& current_version);
+
+// Pure. /api/status.upgradeNotice.pending: an upgrade armed the notice and the user has not acknowledged it.
+// The armed flag is persisted, so a restart before the acknowledgement keeps the notice pending.
+inline bool upgrade_notice_pending(const UiConfig& ui) { return ui.upgrade_notice_armed && !ui.security_notice_shown; }
+// Pure. Arms the notice on an upgrade unless it was already acknowledged (later updates do not re-show it).
+inline void arm_upgrade_notice(UiConfig& ui, bool upgrade) {
+    if (upgrade && !ui.security_notice_shown) ui.upgrade_notice_armed = true;
+}
 
 // Ids of the one-shot security migrations implemented so far. Later M0 tasks append their ids
 // (ota_repo_fork_v1, rc_local_adb_gate_v1, ...) together with the migration itself.

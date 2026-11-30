@@ -51,6 +51,10 @@ public:
     void push_external_spectrum(const std::array<float, 24>& bands);
 
     void play_pcm(const int16_t* samples, size_t frame_count, int sample_rate, int channels);
+    // Plays a PCM16 WAV file through play_pcm (queued, returns once enqueued). Missing = file absent/unreadable,
+    // Invalid = not a PCM16 mono/stereo WAV.
+    enum class WavPlayResult { Played, Missing, Invalid };
+    WavPlayResult play_wav_asset(const std::string& path);
     void clear_playback_queue();
     void play_test_tone(int freq_hz = 440, int duration_ms = 700, bool sweep = false);
     void play_wake_chime();

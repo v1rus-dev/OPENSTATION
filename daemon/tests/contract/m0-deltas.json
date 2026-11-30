@@ -23,7 +23,7 @@
     {
       "path": "config.ui",
       "ac": "AC-3, AC-8",
-      "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice)."
+      "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice). T-12a: + upgradeNoticeArmed (keeps the notice pending across restarts)."
     },
     {
       "path": "config.network.wifiAdbEnabled",
@@ -69,6 +69,38 @@
       "path": "security.rebootHint",
       "ac": "AC-4",
       "note": "T-7b: new status field; true when ADB over TCP was enabled before the migration (suggest a reboot)."
+    },
+    {
+      "path": "ota.repo",
+      "ac": "AC-7",
+      "note": "T-10: default OTA repo is the fork v1rus-dev/OPENSTATION; installs from Olegu621/OPENSTATION are switched once by ota_repo_fork_v1."
+    },
+    {
+      "path": "config.ota.repo",
+      "ac": "AC-7",
+      "note": "T-10: same as ota.repo, config mirror."
+    },
+    {
+      "path": "ota.repoTrusted",
+      "ac": "AC-7",
+      "note": "T-10: new status field; true only for the fork repo, a user-chosen repo is kept and reported false (warning in the log)."
+    },
+    {
+      "path": "upgradeNotice",
+      "ac": "AC-8",
+      "note": "T-12a: new top-level status section {pending}; true after an upgrade until POST /api/config {\"ui\":{\"securityNoticeShown\":true}}, false on a fresh install."
+    }
+  ],
+  "get_ota_status": [
+    {
+      "path": "repo",
+      "ac": "AC-7",
+      "note": "T-10: default OTA repo is the fork v1rus-dev/OPENSTATION (see get_status ota.repo)."
+    },
+    {
+      "path": "repoTrusted",
+      "ac": "AC-7",
+      "note": "T-10: new status field (see get_status ota.repoTrusted)."
     }
   ]
 }

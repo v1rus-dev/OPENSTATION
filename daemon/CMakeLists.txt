@@ -208,6 +208,7 @@ if(OPENSTATION_BUILD_TESTS)
         remote_keys_test
         smart_dns_test
         sntp_packet_test
+        upgrade_notice_test
         timezone_db_test
         voice_gain_policy_test
         wake_word_policy_test

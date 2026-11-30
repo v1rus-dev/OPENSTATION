@@ -31,6 +31,9 @@
 #include "system/apps_catalog_policy.hpp"
 #include "net/adb_policy.hpp"
 #include "system/rc_local_migration.hpp"
+#include "system/upgrade_notice.hpp"
+#include "hw/hdmi_hpd.hpp"
+#include "hw/led_glyphs_m0.hpp"
 #include "system/station_helpers.hpp"
 #include "utils/json_min.hpp"
 #include "utils/logger.hpp"
@@ -399,6 +402,13 @@ int main(int argc, char** argv) {
     }
     for (const auto& id : run_security_migrations(cfg, upgrade_this_boot)) {
         LOGI("Main", "Security migration applied: %s", id.c_str());
+    }
+    // AC-8: persisted via the cfg.save() below, so the notice stays pending across restarts until acknowledged.
+    arm_upgrade_notice(cfg.ui, upgrade_this_boot);
+    // AC-7: a repo other than the fork is kept (user's choice) but flagged as untrusted in /api/status.
+    if (!ota_repo_trusted(cfg.ota.repo)) {
+        LOGW("OTA", "ota.repo '%s' is not the trusted fork (%s); OTA packages come from an untrusted source",
+             cfg.ota.repo.c_str(), kTrustedOtaRepo);
     }
     // T-7b: the rc_local migration runs later in its own thread (it needs /vendor and the process list).
     // The attempt counter is bumped here and persisted by the cfg.save() below, i.e. BEFORE the run, so a
@@ -3847,6 +3857,7 @@ fi
     std::atomic<bool> rc_vendor_rw{false};        // /vendor could not be returned to ro
     std::atomic<bool> rc_adb_tcp_residual{false}; // old watchdog may re-enable ADB over TCP until reboot
     std::atomic<bool> rc_reboot_hint{false};      // ADB over TCP was enabled: suggest a reboot
+    std::atomic<bool> rc_local_finished{!(rc_plan.run || rc_plan.exhausted)}; // nothing to wait for when not started
     std::thread rc_local_thread;
     if (rc_plan.run || rc_plan.exhausted) {
         rc_local_thread = std::thread([&, plan = rc_plan]() {
@@ -3891,6 +3902,53 @@ fi
                 save_cfg(snapshot);
             }
             if (out.status == RcLocalOutcome::Status::Applied) rc_local_reclear_adb(renv);
+            rc_local_finished = true;
+        });
+    }
+
+    // AC-8 (daemon part): on an upgrade boot show the LED padlock and, with no TV, say what changed.
+    // Waits for the rc_local migration so the reboot phrase can use its outcome (rebootHint / adbTcpResidual).
+    std::thread upgrade_notice_thread;
+    if (upgrade_this_boot) {
+        upgrade_notice_thread = std::thread([&]() {
+            auto exists = [](const std::string& p) {
+                struct stat st {};
+                return ::stat(p.c_str(), &st) == 0 && S_ISREG(st.st_mode);
+            };
+            const TvPresence tv = probe_tv_presence([](const std::string& path, std::string& out) {
+                FILE* f = fopen(path.c_str(), "r");
+                if (!f) return false;
+                char buf[64]{};
+                const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+                fclose(f);
+                out.assign(buf, n);
+                return true;
+            });
+            if (plan_upgrade_notice(true, tv, false, false).led_lock) {
+                leds.trigger_task_icon("custom", 255, 255, 255, 5000, kLockGlyph25x16);
+            }
+            for (int i = 0; i < 600 && !rc_local_finished.load() && !g_stop.load(); ++i) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            }
+            if (g_stop.load()) return;
+            const UpgradeNoticePlan plan = plan_upgrade_notice(true, tv, rc_reboot_hint.load(), rc_adb_tcp_residual.load());
+            LOGI("Notice", "upgrade notice: tv=%s led=%d phrase=%d reboot_phrase=%d",
+                 tv == TvPresence::Present ? "present" : (tv == TvPresence::Absent ? "absent" : "unknown"),
+                 plan.led_lock, plan.phrase_web_remote, plan.phrase_reboot);
+            auto speak = [&](const char* name) {
+                const std::string path = find_phrase(name, exists);
+                if (path.empty()) {
+                    LOGW("Notice", "phrase_missing: %s", name);
+                    return;
+                }
+                switch (audio.play_wav_asset(path)) {
+                    case AudioEngine::WavPlayResult::Played: break;
+                    case AudioEngine::WavPlayResult::Missing: LOGW("Notice", "phrase_missing: %s", path.c_str()); break;
+                    case AudioEngine::WavPlayResult::Invalid: LOGW("Notice", "phrase_invalid: %s", path.c_str()); break;
+                }
+            };
+            if (plan.phrase_web_remote) speak("web_remote_disabled.wav");
+            if (plan.phrase_reboot) speak("reboot_required.wav");
         });
     }
 
@@ -4062,6 +4120,11 @@ fi
         root["wyoming"] = wyoming.get_status_json();
         root["mqtt"] = mqtt.get_status_json();
         root["ota"] = ota.get_status_json();
+        {
+            Value un = Value::make_obj();
+            un["pending"] = Value::make_bool(upgrade_notice_pending(c.ui));
+            root["upgradeNotice"] = std::move(un);
+        }
         root["plugins"] = plugins.get_summary_json();
         root["bootanim"] = ota.get_bootanim_status_json();
         root["wifiAdb"] = adb_mgr.get_status_json(local_ip, c.device_hostname);
@@ -6115,6 +6178,7 @@ fi
     if (remote_voice_thread.joinable()) remote_voice_thread.join();
     mqtt.stop();
     if (rc_local_thread.joinable()) rc_local_thread.join();
+    if (upgrade_notice_thread.joinable()) upgrade_notice_thread.join();
     adb_mgr.stop();
     mdns.stop();
     leds.stop();

@@ -3,6 +3,7 @@
 #include "hw/loopback_channels.hpp"
 #include "hw/playback_gap_policy.hpp"
 #include "hw/voice_gain_policy.hpp"
+#include "hw/wav_pcm.hpp"
 #include "utils/logger.hpp"
 
 #include <aaudio/AAudio.h>
@@ -1270,6 +1271,19 @@ void AudioEngine::capture_loop() {
 void AudioEngine::set_first_sound_cb(FirstSoundCallback cb) {
     std::lock_guard<std::mutex> lk(ws_cb_mu_);
     first_sound_cb_ = std::move(cb);
+}
+
+AudioEngine::WavPlayResult AudioEngine::play_wav_asset(const std::string& path) {
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return WavPlayResult::Missing;
+    constexpr size_t kMaxWavBytes = 8u << 20; // phrases are short; refuse anything that is not
+    std::vector<uint8_t> bytes(kMaxWavBytes + 1);
+    const size_t n = fread(bytes.data(), 1, bytes.size(), f);
+    fclose(f);
+    WavPcm wav;
+    if (n > kMaxWavBytes || !parse_wav_pcm16(bytes.data(), n, wav)) return WavPlayResult::Invalid;
+    play_pcm(wav.samples.data(), wav.frames(), wav.sample_rate, wav.channels);
+    return WavPlayResult::Played;
 }
 
 void AudioEngine::play_pcm(const int16_t* samples, size_t frame_count, int sample_rate, int channels) {

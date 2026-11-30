@@ -30,6 +30,8 @@ int main() {
         assert(e.wyoming.enabled == false);
     }
     assert(d.ui.security_notice_shown == false);
+    assert(d.ui.upgrade_notice_armed == false);
+    assert(d.ota.repo == "v1rus-dev/OPENSTATION");  // AC-7: fork by default
     // The new default prompt must not advertise root access or shell_exec.
     assert(d.assistant.system_prompt.find("root") == std::string::npos);
     assert(d.assistant.system_prompt.find("shell_exec") == std::string::npos);
@@ -42,6 +44,7 @@ int main() {
     a.security.rc_local_migration_attempts = 2;
     a.ui.last_run_version = "1.6.47";
     a.ui.security_notice_shown = true;
+    a.ui.upgrade_notice_armed = true;
     const json::Value j = a.to_json();
     assert(j.get("security") && j.get("security")->get("migrations")->arr_val.size() == 2);
     assert(j.get("ui")->get("lastRunVersion")->as_str() == "1.6.47");
@@ -55,7 +58,7 @@ int main() {
     assert(j.get("security")->get("rcLocalMigrationAttempts")->as_int() == 2);
     assert(b.security.rc_local_migration_attempts == 2);
     assert(b.ui.last_run_version == "1.6.47");
-    assert(b.ui.security_notice_shown == true);
+    assert(b.ui.security_notice_shown == true && b.ui.upgrade_notice_armed == true);
 
     // Old config without the sections: defaults are kept, agentMode as stored.
     json::Value old = json::Value::make_obj();
