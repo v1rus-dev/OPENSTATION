@@ -18,7 +18,9 @@ local.properties
 */local.properties
 
 # Downloaded portable tools & release archives
-tools/
+tools/*
+!tools/__init__.py
+!tools/api_baseline/
 platform-tools/
 *.zip
 !firmware/bootanimation.zip
