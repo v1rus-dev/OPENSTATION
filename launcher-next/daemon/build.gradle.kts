@@ -28,5 +28,10 @@ kotlin {
 }
 
 dependencies {
+    // StateFlow входит в публичный API (StationStateSource), поэтому api.
+    api(libs.kotlinx.coroutines.android)
+
     testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.org.json)
 }

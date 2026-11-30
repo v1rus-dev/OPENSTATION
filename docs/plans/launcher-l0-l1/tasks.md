@@ -112,6 +112,7 @@
   - AND `DaemonClientTest` на `com.sun.net.httpserver` (порт 0): каждый метод — успех; на выборке — каждый тип ошибки, таймаут, обрыв, редирект (не следует), ответ сверх лимита
   - AND security-expert (одно ревью, Opus); BLOCK/MAJOR исправлены
 - check: `:daemon:testDebugUnitTest`; отчёт ревью в `progress.md`
+- статус (2026-11-30): частично — типизированные методы по путям контракта, сверка UDP/интервалов, `--require-contract` ждут `daemon-contract.md` (T-2); остальное сделано, см. `progress.md`
 
 ## T-8 — `SettingsStore` и перенос настроек (AC-105)
 - after: T-7
