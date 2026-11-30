@@ -288,7 +288,7 @@ int main() {
         NoTokenAuthenticator no_getter(nullptr, true);
         assert(no_getter.authenticate(http("GET", "/api/status"), meta()).kind == AuthContext::Kind::anonymous);
     }
-    // 8. anonymous_local passes scope checks but never step-up (UnavailableStepUp denies).
+    // 8. anonymous_local passes scope checks and skips step-up (legacy routes stay open "as now", spec §2).
     {
         FakeLimiter ip;
         PassThroughLimiter tok;
@@ -304,7 +304,7 @@ int main() {
         }));
         Decision d;
         auto resp = chain.dispatch(http("POST", "/api/system/dns", "{}"), meta(), dns, &d);
-        assert(resp.status == 403 && d.code == "confirmation_rejected");
+        assert(resp.status == 200 && d.ok());
     }
     return 0;
 }

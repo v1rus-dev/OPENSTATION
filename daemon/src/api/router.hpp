@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <optional>
 #include <memory>
 #include <set>
 #include <string>
@@ -35,6 +36,8 @@ enum class RouteKind { exact, prefix };
 using Handler = std::function<HttpResponse(const HttpRequest&, const AuthContext&)>;
 using ScopeFn = std::function<ScopeSet(const HttpRequest&, const RequestMeta&)>;
 using StepUpFn = std::function<bool(const HttpRequest&, const RequestMeta&)>;
+// Subtree guard run after the whole chain (scope, step-up) and before the handler; a value is the response.
+using RouteGuard = std::function<std::optional<HttpResponse>(const HttpRequest&)>;
 
 struct RouteSpec {
     std::string route_id;
@@ -48,7 +51,11 @@ struct RouteSpec {
     size_t body_limit = 2097152;
     bool body_file = false;
     Handler handler;  // null in a pure-table registration -> 501 when dispatched
+    RouteGuard guard;  // null = none (legacy POST /api/plugins/*: JSON content type + same origin)
 };
+
+// guard (if any), then the handler (501 when none is bound): what runs once the chain accepted the request.
+HttpResponse run_route(const RouteSpec& route, const HttpRequest& req, const AuthContext& ctx);
 
 // Registration errors (missing required_scope, route_id not in the policy table, unknown predicate, compat mount
 // before tokens) are programming errors: log and abort at startup (AC-12), never a runtime fallback.
@@ -75,6 +82,17 @@ public:
     // Takes ownership; returns a pointer that stays valid for the Router's lifetime. fatal() on violations.
     const RouteSpec* add(RouteSpec spec);
 
+    // Registers every row of the generated table (handler unbound); fatal on a duplicate route_id.
+    void add_table(const LegacyRouteRow* rows, size_t n);
+    // Attaches the handler of a table row; fatal on an unknown or already bound route_id (handler without a row).
+    void bind_handler(const std::string& route_id, Handler handler);
+    // Attaches a subtree guard to a table row; fatal on an unknown route_id.
+    void route_guard(const std::string& route_id, RouteGuard guard);
+    // fatal when a registered row has no handler (row without a handler, AC-12). Call after all bind_handler().
+    void verify_complete() const;
+    // One line per registered route: "<METHOD> <path> <route_id> <scope>" (prefix routes keep the trailing slash).
+    std::vector<std::string> list_routes() const;
+
     // Exact path first, then the longest prefix; a method mismatch is "no route" (legacy 404, not 405).
     const RouteSpec* match(const std::string& method, const std::string& path) const;
 
@@ -87,6 +105,8 @@ public:
 private:
     std::set<std::string> policy_ids_;
     std::vector<std::unique_ptr<RouteSpec>> specs_;
+    std::map<std::string, RouteSpec*> by_id_;
+    std::map<std::string, std::string> scope_text_;  // route_id -> policy scope text, for list_routes()
     std::vector<Mount> mounts_;
     AuthMode auth_mode_ = AuthMode::none;
 };

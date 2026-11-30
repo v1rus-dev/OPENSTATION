@@ -70,8 +70,52 @@ Router::Router(const LegacyRouteRow* policy, size_t n) {
 const RouteSpec* Router::add(RouteSpec spec) {
     if (!spec.required_scope) fatal("route " + spec.route_id + " registered without required_scope (default-deny)");
     if (!policy_ids_.count(spec.route_id)) fatal("route_id " + spec.route_id + " is not in the policy table");
+    if (by_id_.count(spec.route_id)) fatal("route_id " + spec.route_id + " registered twice");
     specs_.push_back(std::make_unique<RouteSpec>(std::move(spec)));
+    by_id_[specs_.back()->route_id] = specs_.back().get();
     return specs_.back().get();
+}
+
+void Router::add_table(const LegacyRouteRow* rows, size_t n) {
+    for (size_t i = 0; i < n; ++i) {
+        add(spec_from_row(rows[i]));
+        scope_text_[rows[i].route_id] = rows[i].scope;
+    }
+}
+
+void Router::bind_handler(const std::string& route_id, Handler handler) {
+    const auto it = by_id_.find(route_id);
+    if (it == by_id_.end()) fatal("handler bound to route_id " + route_id + " which has no row in the route table");
+    if (it->second->handler) fatal("handler for route_id " + route_id + " bound twice");
+    it->second->handler = std::move(handler);
+}
+
+void Router::route_guard(const std::string& route_id, RouteGuard guard) {
+    const auto it = by_id_.find(route_id);
+    if (it == by_id_.end()) fatal("guard bound to route_id " + route_id + " which has no row in the route table");
+    it->second->guard = std::move(guard);
+}
+
+void Router::verify_complete() const {
+    for (const auto& up : specs_) {
+        if (!up->handler) fatal("route " + up->route_id + " has a row in the route table but no handler (default-deny)");
+    }
+}
+
+std::vector<std::string> Router::list_routes() const {
+    std::vector<std::string> out;
+    for (const auto& up : specs_) {
+        const auto sc = scope_text_.find(up->route_id);
+        out.push_back(up->method + " " + up->path + " " + up->route_id + " " + (sc == scope_text_.end() ? "-" : sc->second));
+    }
+    return out;
+}
+
+HttpResponse run_route(const RouteSpec& route, const HttpRequest& req, const AuthContext& ctx) {
+    if (route.guard) {
+        if (auto denied = route.guard(req)) return *denied;
+    }
+    return route.handler ? route.handler(req, ctx) : HttpResponse::json("{\"error\":\"not_implemented\"}", 501);
 }
 
 const RouteSpec* Router::match(const std::string& method, const std::string& path) const {
@@ -151,7 +195,10 @@ Decision Chain::on_body(const HttpRequest& req, const RequestMeta& meta, const R
     if (!d.ok()) return reject(req, &route, ctx, d);
 
     step("needs_step_up");
-    const bool need = route.needs_step_up && route.needs_step_up(req, meta);
+    // anonymous_local (dev build only, no token) keeps every legacy route "as now" (spec §2: step_up applies to
+    // presented tokens); without this the dev/emulator build could not call any step-up route.
+    const bool need = ctx.kind != AuthContext::Kind::anonymous_local && route.needs_step_up &&
+                      route.needs_step_up(req, meta);
 
     step("rate_limit_token");
     if (p_.rate_limit_token) {
@@ -208,8 +255,7 @@ HttpResponse Chain::dispatch(HttpRequest req, RequestMeta meta, const RouteSpec*
     if (!d.ok()) return fail(d);
 
     step("handler");
-    HttpResponse resp = route->handler ? route->handler(req, ctx)
-                                       : HttpResponse::json("{\"error\":\"not_implemented\"}", 501);
+    HttpResponse resp = run_route(*route, req, ctx);
     complete(req, *route, ctx, resp.status);
     if (decision_out) *decision_out = Decision{};
     return resp;

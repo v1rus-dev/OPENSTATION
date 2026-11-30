@@ -1,5 +1,5 @@
-// Integration (real sockets): the production ChainRequestRouter + the three transitional routes of T-5 around a
-// stub "legacy lambda", with the real NoTokenAuthenticator built twice (anon compiled in / out). AC-13 loopback part:
+// Integration (real sockets): the production ChainRequestRouter over the generated route table (every row bound to
+// one stub handler), with the real NoTokenAuthenticator built twice (anon compiled in / out). AC-13 loopback part:
 // anonymous_local on/off, Authorization -> 401, /ws and static are not authenticated in either build, limits 1:1
 // with the pre-router server, host/origin rules. Built with OPENSTATION_TEST_COUNTERS.
 #include <arpa/inet.h>
@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <netinet/in.h>
+#include <optional>
 #include <string>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -36,21 +37,21 @@ struct Stack {
     Stack(bool anon_compiled, std::string loopback_auth)
         : loopback_auth_(std::move(loopback_auth)),
           auth_([this] { return loopback_auth_; }, anon_compiled),
-          router_(rows_.data(), rows_.size()),
+          router_(kRows, kRowCount),
           chain_(ChainPorts{&auth_, &step_, &lim_, &lim_, &audit_}),
           request_router_(router_, chain_) {
-        register_transitional_routes(
-            router_,
-            [this](const HttpRequest& r) {
+        router_.add_table(kRows, kRowCount);
+        for (const auto& row : kRows) {
+            router_.bind_handler(row.route_id, [this](const HttpRequest& r, const AuthContext&) {
                 calls.fetch_add(1);
                 last_path = r.path;
                 struct stat st {};
                 last_file_size = !r.body_file.empty() && ::stat(r.body_file.c_str(), &st) == 0 ? st.st_size : -1;
                 last_body_size = r.body.size();
-                if (r.path == "/api/nope") return HttpResponse::json("{\"error\":\"unknown endpoint\"}", 404);
                 return HttpResponse::json("{\"ok\":true}");
-            },
-            kRows, kRowCount);
+            });
+        }
+        router_.verify_complete();
     }
     std::atomic<int> calls{0};
     std::atomic<long long> last_file_size{0};
@@ -60,7 +61,6 @@ struct Stack {
 
 private:
     std::string loopback_auth_;
-    std::vector<LegacyRouteRow> rows_ = with_transitional_row(kRows, kRowCount);
     NoTokenAuthenticator auth_;
     UnavailableStepUp step_;
     PassThroughLimiter lim_;
@@ -187,9 +187,6 @@ int main() {
     char tmpl[] = "/tmp/os_legacy_chain_XXXXXX";
     const std::string upload_dir = mkdtemp(tmpl);
 
-    // The generated table never contains the transitional id (it is local to T-5..T-7).
-    for (const auto& r : kRows) assert(std::string(r.route_id) != kTransitionalPrefixId);
-
     // ---------------- ANON=ON, security.legacyLoopbackAuth = "off" (dev default) ----------------
     {
         Stack s(true, "off");
@@ -200,8 +197,12 @@ int main() {
         // anonymous_local: legacy behavior, the lambda answers (including its own 404 for unknown paths).
         expect(c.request("GET", "/api/status", "", ""), 200, "\"ok\":true", "on: status anon");
         assert(s.calls == 1 && s.last_path == "/api/status");
-        expect(c.request("GET", "/api/nope", "", ""), 404, "unknown endpoint", "on: unknown -> lambda 404");
-        expect(c.request("GET", "/api/apps/install", "", ""), 200, nullptr, "on: GET install -> prefix route");
+        // Unknown path / method mismatch: no route -> the legacy 404 body (from the chain now, not a handler).
+        expect(c.request("GET", "/api/nope", "", ""), 404, "{\"error\":\"unknown endpoint\"}", "on: unknown -> 404");
+        expect(c.request("GET", "/api/apps/install", "", ""), 404, "unknown endpoint", "on: GET install -> no route");
+        assert(s.calls == 1);
+        // A step_up=yes route (post_apps_install_path) is open for anonymous_local: legacy behavior "as now".
+        expect(c.request("POST", "/api/apps/install_path", "", "{}"), 200, "\"ok\":true", "on: step-up route for anonymous_local");
         // Limits 1:1 with the pre-router server.
         expect(c.request("POST", "/api/assistant/text", "", "", 2 * kMiB + 1), 413, "body_too_large", "on: 2 MiB");
         expect(c.request("POST", "/api/bootanim/upload", "", "", 24 * kMiB + 1), 413, "body_too_large", "on: 24 MiB");

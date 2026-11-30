@@ -13,7 +13,8 @@ namespace openstation::api {
 //    the route is legacy (not /api/v1/*), the listener is loopback and security.legacyLoopbackAuth == "off";
 //    otherwise anonymous (passes only routes that need no scope).
 //  - Authorization header present: invalid -> 401 (nothing to verify it against).
-// anonymous_local holds every scope but never passes step-up (see UnavailableStepUp).
+// anonymous_local holds every scope and skips step-up (spec §2: all legacy routes stay open "as now" on a dev
+// build; step_up applies to presented tokens, which do not exist before M2a).
 class NoTokenAuthenticator : public IAuthenticator {
 public:
     // anon_compiled defaults to the build flag; tests pass both values. legacy_loopback_auth returns

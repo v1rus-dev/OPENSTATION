@@ -68,6 +68,22 @@ eq "Authorization: Bearer x -> 401 (no tokens in M1)" "$(code -H 'Authorization:
 eq "static web UI / answers without auth" "$(code $URL/)" "200"
 eq "/ws upgrade answers without auth" "$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "$HOSTH" -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Version: 13' $URL/ws)" "101"
 eq "foreign Host -> 403" "$(curl -s -m 15 -o /dev/null -w '%{http_code}' -H 'Host: evil.example' $URL/api/status)" "403"
+# T-7: route table. --list-routes prints every mounted route: "<METHOD> <path> <route_id> <scope>".
+ROUTES="$(sh_ "/data/local/openstation/openstationd --list-routes")"
+eq "--list-routes: 97 legacy rows" "$(echo "$ROUTES" | grep -c '^[A-Z]* /api/')" "97"
+echo "$ROUTES" | grep -qx 'GET /api/status get_status read' && ok "--list-routes: GET /api/status get_status read" || bad "--list-routes format" "$(echo "$ROUTES" | head -2)"
+if [ "$EXPECT_ANON" = "1" ]; then
+    PJ=(-H 'Content-Type: application/json')
+    eq "POST /api/plugins/install as text/plain -> 403 (plugins guard)" "$(code -X POST -H 'Content-Type: text/plain' -d '{}' $URL/api/plugins/install)" "403"
+    R="$(curl -s -m 15 -w '\n%{http_code}' -H "$HOSTH" "${PJ[@]}" -X POST -d '{}' $URL/api/plugins/x)"
+    eq "POST /api/plugins/x (JSON) -> 404 Unknown plugin endpoint" "$(echo "$R" | head -n1 | jget 'd["error"], d["ok"]') $(echo "$R" | tail -n1)" "('Unknown plugin endpoint', False) 404"
+    eq "POST /api/plugins/x (invalid JSON) -> 400" "$(code "${PJ[@]}" -X POST -d 'nope' $URL/api/plugins/x)" "400"
+    eq "POST /api/plugins/x text/plain -> 403 (guard before the unknown-path 404)" "$(code -X POST -H 'Content-Type: text/plain' -d '{}' $URL/api/plugins/x)" "403"
+    eq "POST /api/plugins/x foreign Origin -> 403" "$(code "${PJ[@]}" -H 'Origin: http://evil.example' -X POST -d '{}' $URL/api/plugins/x)" "403"
+    eq "GET /api/plugins -> 200" "$(code $URL/api/plugins)" "200"
+    eq "GET /api/music/provider -> 200 (spotify handler)" "$(code $URL/api/music/provider)" "200"
+    eq "PUT /api/config -> 404 (method mismatch is no route)" "$(code -X PUT -d '{}' $URL/api/config)" "404"
+fi
 if [ "$EXPECT_ANON" = "1" ]; then
     APK="$REPO/firmware/OpenStationIME.apk"
     if [ -f "$APK" ]; then

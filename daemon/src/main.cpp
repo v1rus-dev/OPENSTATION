@@ -60,6 +60,7 @@
 #include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
+#include <functional>
 #include <malloc.h>
 #include <mbedtls/sha256.h>
 #include <mutex>
@@ -132,6 +133,14 @@ using openstation::compute_amp_curve;
 using openstation::probe_android_stream_music;
 
 } // namespace
+
+namespace {
+// Generated from docs/api/legacy-route-policy.json (+ the route inventory at a78d326); see CMakeLists.txt.
+const openstation::api::LegacyRouteRow kLegacyTable[] = {
+#include "legacy_route_table.inc"
+};
+constexpr size_t kLegacyTableSize = sizeof(kLegacyTable) / sizeof(kLegacyTable[0]);
+}  // namespace
 
 int main(int argc, char** argv) {
     // Enable jemalloc 10s dirty-page decay on Android Bionic so periodic ONNX Runtime inference
@@ -283,6 +292,13 @@ int main(int argc, char** argv) {
             }
             std::sort(names.begin(), names.end());
             for (auto& n : names) printf("%s\n", n.c_str());
+            return 0;
+        }
+        if (strcmp(argv[i], "--list-routes") == 0) {
+            // "<METHOD> <path> <route_id> <scope>" per mounted route; handlers are not needed for the listing.
+            openstation::api::Router router(kLegacyTable, kLegacyTableSize);
+            router.add_table(kLegacyTable, kLegacyTableSize);
+            for (const auto& line : router.list_routes()) printf("%s\n", line.c_str());
             return 0;
         }
         if (strcmp(argv[i], "--list-build-flags") == 0) {
@@ -4222,8 +4238,13 @@ fi
                 return HttpResponse::json(cap.dump(-1));
             };
             auto h_any_music_spotify_prefix = [&](const HttpRequest& req) -> HttpResponse {
+                return spotify_music.handle(req);
+            };
+            // POST /api/music/spotify/command: the same call plus the former post-processing of `command` (pause the
+            // other player on play/resume). It used to be a path check inside the shared prefix branch.
+            auto h_post_music_spotify_command = [&](const HttpRequest& req) -> HttpResponse {
                 auto response = spotify_music.handle(req);
-                if (response.status == 200 && req.path == "/api/music/spotify/command") {
+                if (response.status == 200) {
                     json::Value input;
                     if (json::Parser::parse(req.body, input)) {
                         const auto* action = input.get("action");
@@ -5601,14 +5622,15 @@ fi
                 ShellResult sr = run_argv_with_timeout({"/system/bin/pm", "uninstall", pkg}, 45);
                 return finalize_pm_mutation(sr);
             };
-            auto h_get_timers = [&](const HttpRequest& req) -> HttpResponse {
+            // GET/POST /api/timers and POST /api/timers/cancel; `cancel` replaces the former path check.
+            auto h_timers = [&](const HttpRequest& req, bool cancel) -> HttpResponse {
                 json::Value out = json::Value::make_obj();
                 if (req.method == "POST") {
                     json::Value v;
                     if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                         return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
                     }
-                    if (req.path == "/api/timers") {
+                    if (!cancel) {
                         const auto* s = v.get("seconds");
                         int sec = (s && s->is_num()) ? s->as_int(0) : 0;
                         if (sec < 1 || sec > 86400) {
@@ -5630,7 +5652,7 @@ fi
                         out["removed"] = json::Value::make_int(timers.cancel_timer(target));
                     }
                     out["ok"] = json::Value::make_bool(true);
-                } else if (req.method != "GET" || req.path != "/api/timers") {
+                } else if (req.method != "GET" || cancel) {
                     return HttpResponse::json("{\"error\":\"method not allowed\"}", 405);
                 }
                 out["timers"] = timers.list_timers_json();
@@ -5676,14 +5698,15 @@ fi
                 out["alarms"] = c.to_json()["alarms"];
                 return HttpResponse::json(out.dump(-1));
             };
-            auto h_post_alarms_stop = [&](const HttpRequest& req) -> HttpResponse {
+            // POST /api/alarms/stop and /api/alarms/snooze; `snooze` replaces the former path check.
+            auto h_alarms_stop = [&](const HttpRequest& req, bool snooze) -> HttpResponse {
                 RingingAlarm stopped;
                 if (!stop_ringing_alarm(stopped)) {
                     return HttpResponse::json("{\"ok\":false,\"error\":\"not_ringing\"}");
                 }
                 json::Value out = json::Value::make_obj();
                 out["ok"] = json::Value::make_bool(true);
-                    if (req.path == "/api/alarms/snooze") {
+                    if (snooze) {
                         int minutes = 5;
                         json::Value v;
                         if (json::Parser::parse(req.body, v) && v.get("minutes") && v.get("minutes")->is_num()) {
@@ -5712,7 +5735,8 @@ fi
                 out["ringingAlarm"] = json::Value::make_null();
                 return HttpResponse::json(out.dump(-1));
             };
-            auto h_get_ha_states = [&](const HttpRequest& req) -> HttpResponse {
+            // GET /api/ha/states and POST /api/ha/service; `service` replaces the former path check.
+            auto h_ha = [&](const HttpRequest& req, bool service) -> HttpResponse {
                 static const char* kHaDomains[] = {"light", "switch", "fan", "cover", "climate", "vacuum",
                                                    "media_player", "scene", "script", "sensor", "binary_sensor"};
                 auto ha_domain_ok = [](const std::string& d) {
@@ -5743,7 +5767,7 @@ fi
                 hreq.headers["Authorization"] = "Bearer " + ha.token;
                 hreq.headers["Accept"] = "application/json";
 
-                if (req.path == "/api/ha/service") {
+                if (service) {
                     json::Value v;
                     if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
                         return HttpResponse::json("{\"error\":\"invalid json\"}", 400);
@@ -5791,7 +5815,7 @@ fi
 
                 json::Value out = json::Value::make_obj();
                 out["ok"] = json::Value::make_bool(true);
-                if (req.path == "/api/ha/service") {
+                if (service) {
                     out["status"] = json::Value::make_int(hres.status_code);
                     return HttpResponse::json(out.dump(-1));
                 }
@@ -5890,279 +5914,138 @@ fi
                 return HttpResponse::json(out.dump(-1));
             };
 
-            // Transitional dispatch chain (M1 T-6): same order and conditions as the former if-chain; T-7 replaces it.
-    auto legacy_api = [&](const HttpRequest& req) -> HttpResponse {
-            if (req.method == "GET" && req.path == "/api/status") {
-                return h_get_status(req);
-            }
-            if (req.method == "GET" && req.path == "/api/capabilities") {
-                return h_get_capabilities(req);
-            }
-            if (req.path == "/api/music/provider" || req.path.rfind("/api/music/spotify/", 0) == 0) {
-                return h_any_music_spotify_prefix(req);
-            }
-            if (req.path == "/api/music/receivers" && req.method == "GET") {
-                return h_get_music_receivers(req);
-            }
-            if (req.path == "/api/music/receivers" && req.method == "POST") {
-                return h_post_music_receivers(req);
-            }
-            if (req.method == "POST" && req.path == "/api/config") {
-                return h_post_config(req);
-            }
-            if (req.method == "POST" && req.path == "/api/led/calibrate") {
-                return h_post_led_calibrate(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/toggle") {
-                return h_post_bluetooth_toggle(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/discoverable") {
-                return h_post_bluetooth_discoverable(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/disable") {
-                return h_post_bluetooth_disable(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/adapter_state") {
-                return h_post_bluetooth_adapter_state(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bluetooth/device_event") {
-                return h_post_bluetooth_device_event(req);
-            }
-            if (req.method == "POST" && req.path == "/api/leds/recover") {
-                return h_post_leds_recover(req);
-            }
-            if (req.method == "POST" && req.path == "/api/system/startup_show") {
-                return h_post_system_startup_show(req);
-            }
-            if (req.method == "GET" && req.path == "/api/bluetooth/status") {
-                return h_get_bluetooth_status(req);
-            }
-            if (req.method == "GET" && req.path == "/api/misc/status") {
-                return h_get_misc_status(req);
-            }
-            if (req.method == "POST" && req.path == "/api/misc/dismiss") {
-                return h_post_misc_dismiss(req);
-            }
-            if (req.method == "POST" && req.path == "/api/misc/flash") {
-                return h_post_misc_flash(req);
-            }
-            if (req.path == "/api/plugins" && req.method == "GET") {
-                return h_get_plugins(req);
-            }
-            if (req.path.rfind("/api/plugins/", 0) == 0 && req.method == "POST") {
-                if (auto denied = plugins_same_origin(req)) return *denied;
-                json::Value v;
-                if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
-                    return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
-                }
-                auto json_err = [](const std::string& msg, int code = 400) {
-                    json::Value e = json::Value::make_obj();
-                    e["ok"] = json::Value::make_bool(false);
-                    e["error"] = json::Value::make_str(msg);
-                    return HttpResponse::json(e.dump(-1), code);
-                };
-
-                if (req.path == "/api/plugins/install") {
-                    return h_post_plugins_install(req, v, json_err);
-                }
-                if (req.path == "/api/plugins/toggle") {
-                    return h_post_plugins_toggle(req, v, json_err);
-                }
-                if (req.path == "/api/plugins/uninstall") {
-                    return h_post_plugins_uninstall(req, v, json_err);
-                }
-                if (req.path == "/api/plugins/settings") {
-                    return h_post_plugins_settings(req, v, json_err);
-                }
-                if (req.path == "/api/plugins/action" || req.path == "/api/plugins/run") {
-                    return h_post_plugins_action(req, v, json_err);
-                }
-                return json_err("Unknown plugin endpoint", 404);
-            }
-            if (req.method == "GET" && req.path == "/api/weather") {
-                return h_get_weather(req);
-            }
-            if (req.method == "POST" && req.path == "/api/location/detect") {
-                return h_post_location_detect(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/eq") {
-                return h_post_audio_eq(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/route") {
-                return h_post_audio_route(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/reload_eq") {
-                return h_post_audio_reload_eq(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/test_tone") {
-                return h_post_audio_test_tone(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/capture_toggle") {
-                return h_post_audio_capture_toggle(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/spectrum") {
-                return h_post_audio_spectrum(req);
-            }
-            if (req.method == "GET" && req.path == "/api/audio/wav") {
-                return h_get_audio_wav(req);
-            }
-            if (req.method == "POST" && req.path == "/api/wyoming/trigger") {
-                return h_post_wyoming_trigger(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/trigger") {
-                return h_post_assistant_trigger(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/stop") {
-                return h_post_assistant_stop(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/text") {
-                return h_post_assistant_text(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/update_announcement") {
-                return h_post_assistant_update_announcement(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/test") {
-                return h_post_assistant_test(req);
-            }
-            if (req.method == "POST" && req.path == "/api/assistant/agent_mode") {
-                return h_post_assistant_agent_mode(req);
-            }
-            if (req.method == "POST" && req.path == "/api/leds/task_icon") {
-                return h_post_leds_task_icon(req);
-            }
-            if (req.method == "POST" && req.path == "/api/setup/complete") {
-                return h_post_setup_complete(req);
-            }
-            if (req.method == "POST" && req.path == "/api/setup/dismiss_ota_wizard") {
-                return h_post_setup_dismiss_ota_wizard(req);
-            }
-            if (req.method == "POST" && req.path == "/api/setup/reset") {
-                return h_post_setup_reset(req);
-            }
-            if (req.method == "GET" && req.path == "/api/system/dns/latency") {
-                return h_get_system_dns_latency(req);
-            }
-            if (req.method == "POST" && req.path == "/api/system/dns") {
-                return h_post_system_dns(req);
-            }
-            if (req.method == "GET" && req.path == "/api/system/wifi_adb") {
-                return h_get_system_wifi_adb(req);
-            }
-            if (req.method == "POST" && req.path == "/api/system/wifi_adb") {
-                return h_post_system_wifi_adb(req);
-            }
-            if (req.method == "POST" && req.path == "/api/system/restart_daemon") {
-                return h_post_system_restart_daemon(req);
-            }
-            if (req.method == "POST" && req.path == "/api/system/reboot") {
-                return h_post_system_reboot(req);
-            }
-            if (req.method == "GET" && req.path == "/api/ota/status") {
-                return h_get_ota_status(req);
-            }
-            if (req.method == "POST" && req.path == "/api/ota/check") {
-                return h_post_ota_check(req);
-            }
-            if (req.method == "POST" && req.path == "/api/ota/install") {
-                return h_post_ota_install(req);
-            }
-            if (req.method == "GET" && req.path == "/api/bootanim/status") {
-                return h_get_bootanim_status(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/upload") {
-                return h_post_bootanim_upload(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/restore") {
-                return h_post_bootanim_restore(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/install_ota") {
-                return h_post_bootanim_install_ota(req);
-            }
-            if (req.method == "POST" && req.path == "/api/bootanim/preview") {
-                return h_post_bootanim_preview(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/volume") {
-                return h_post_audio_volume(req);
-            }
-            if (req.method == "POST" && req.path == "/api/audio/volume_state") {
-                return h_post_audio_volume_state(req);
-            }
-            if (req.method == "POST" && req.path == "/api/screen/text") {
-                return h_post_screen_text(req);
-            }
-            if (req.method == "POST" && req.path == "/api/music/state") {
-                return h_post_music_state(req);
-            }
-            if (req.method == "POST" && req.path == "/api/music/command") {
-                return h_post_music_command(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/key") {
-                return h_post_remote_key(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/mouse") {
-                return h_post_remote_mouse(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/find") {
-                return h_post_remote_find(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/pair") {
-                return h_post_remote_pair(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/forget") {
-                return h_post_remote_forget(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/text") {
-                return h_post_remote_text(req);
-            }
-            if (req.method == "POST" && req.path == "/api/remote/cec") {
-                return h_post_remote_cec(req);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/install") {
-                return h_post_apps_install(req);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/install_path") {
-                return h_post_apps_install_path(req);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/uninstall") {
-                return h_post_apps_uninstall(req);
-            }
-            if (req.path == "/api/timers" || req.path == "/api/timers/cancel") {
-                return h_get_timers(req);
-            }
-            if (req.method == "GET" && req.path == "/api/alarms") {
-                return h_get_alarms(req);
-            }
-            if (req.method == "POST" && req.path == "/api/alarms") {
-                return h_post_alarms(req);
-            }
-            if (req.method == "POST" && (req.path == "/api/alarms/stop" || req.path == "/api/alarms/snooze")) {
-                return h_post_alarms_stop(req);
-            }
-            if ((req.method == "GET" && req.path == "/api/ha/states") ||
-                (req.method == "POST" && req.path == "/api/ha/service")) {
-                return h_get_ha_states(req);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/cache") {
-                return h_post_apps_cache(req);
-            }
-            if (req.method == "GET" && req.path == "/api/apps") {
-                return h_get_apps(req);
-            }
-            if (req.method == "POST" && req.path == "/api/apps/launch") {
-                return h_post_apps_launch(req);
-            }
-            if (req.method == "GET" && req.path == "/api/logs") {
-                return h_get_logs(req);
-            }
-            return HttpResponse::json("{\"error\":\"unknown endpoint\"}", 404);
+    // Route table (M1 T-7): every row of the generated legacy_route_table.inc gets its handler by route_id; a row
+    // without a handler (or a handler without a row) is fatal at startup (default-deny, AC-12).
+    api::Router api_router(kLegacyTable, kLegacyTableSize);
+    api_router.add_table(kLegacyTable, kLegacyTableSize);
+    auto bind_route = [&](const char* route_id, std::function<HttpResponse(const HttpRequest&)> fn) {
+        api_router.bind_handler(route_id, [fn = std::move(fn)](const HttpRequest& r, const api::AuthContext&) { return fn(r); });
     };
-
-    static const api::LegacyRouteRow kLegacyTable[] = {
-#include "legacy_route_table.inc"
+    bind_route("get_status", h_get_status);
+    bind_route("get_capabilities", h_get_capabilities);
+    bind_route("any_music_spotify_prefix", h_any_music_spotify_prefix);
+    bind_route("get_music_receivers", h_get_music_receivers);
+    bind_route("post_music_receivers", h_post_music_receivers);
+    bind_route("post_config", h_post_config);
+    bind_route("post_led_calibrate", h_post_led_calibrate);
+    bind_route("post_bluetooth_toggle", h_post_bluetooth_toggle);
+    bind_route("post_bluetooth_discoverable", h_post_bluetooth_discoverable);
+    bind_route("post_bluetooth_disable", h_post_bluetooth_disable);
+    bind_route("post_bluetooth_adapter_state", h_post_bluetooth_adapter_state);
+    bind_route("post_bluetooth_device_event", h_post_bluetooth_device_event);
+    bind_route("post_leds_recover", h_post_leds_recover);
+    bind_route("post_system_startup_show", h_post_system_startup_show);
+    bind_route("get_bluetooth_status", h_get_bluetooth_status);
+    bind_route("get_misc_status", h_get_misc_status);
+    bind_route("post_misc_dismiss", h_post_misc_dismiss);
+    bind_route("post_misc_flash", h_post_misc_flash);
+    bind_route("get_plugins", h_get_plugins);
+    bind_route("get_weather", h_get_weather);
+    bind_route("post_location_detect", h_post_location_detect);
+    bind_route("post_audio_eq", h_post_audio_eq);
+    bind_route("post_audio_route", h_post_audio_route);
+    bind_route("post_audio_reload_eq", h_post_audio_reload_eq);
+    bind_route("post_audio_test_tone", h_post_audio_test_tone);
+    bind_route("post_audio_capture_toggle", h_post_audio_capture_toggle);
+    bind_route("post_audio_spectrum", h_post_audio_spectrum);
+    bind_route("get_audio_wav", h_get_audio_wav);
+    bind_route("post_wyoming_trigger", h_post_wyoming_trigger);
+    bind_route("post_assistant_trigger", h_post_assistant_trigger);
+    bind_route("post_assistant_stop", h_post_assistant_stop);
+    bind_route("post_assistant_text", h_post_assistant_text);
+    bind_route("post_assistant_update_announcement", h_post_assistant_update_announcement);
+    bind_route("post_assistant_test", h_post_assistant_test);
+    bind_route("post_assistant_agent_mode", h_post_assistant_agent_mode);
+    bind_route("post_leds_task_icon", h_post_leds_task_icon);
+    bind_route("post_setup_complete", h_post_setup_complete);
+    bind_route("post_setup_dismiss_ota_wizard", h_post_setup_dismiss_ota_wizard);
+    bind_route("post_setup_reset", h_post_setup_reset);
+    bind_route("get_system_dns_latency", h_get_system_dns_latency);
+    bind_route("post_system_dns", h_post_system_dns);
+    bind_route("get_system_wifi_adb", h_get_system_wifi_adb);
+    bind_route("post_system_wifi_adb", h_post_system_wifi_adb);
+    bind_route("post_system_restart_daemon", h_post_system_restart_daemon);
+    bind_route("post_system_reboot", h_post_system_reboot);
+    bind_route("get_ota_status", h_get_ota_status);
+    bind_route("post_ota_check", h_post_ota_check);
+    bind_route("post_ota_install", h_post_ota_install);
+    bind_route("get_bootanim_status", h_get_bootanim_status);
+    bind_route("post_bootanim_upload", h_post_bootanim_upload);
+    bind_route("post_bootanim_restore", h_post_bootanim_restore);
+    bind_route("post_bootanim_install_ota", h_post_bootanim_install_ota);
+    bind_route("post_bootanim_preview", h_post_bootanim_preview);
+    bind_route("post_audio_volume", h_post_audio_volume);
+    bind_route("post_audio_volume_state", h_post_audio_volume_state);
+    bind_route("post_screen_text", h_post_screen_text);
+    bind_route("post_music_state", h_post_music_state);
+    bind_route("post_music_command", h_post_music_command);
+    bind_route("post_remote_key", h_post_remote_key);
+    bind_route("post_remote_mouse", h_post_remote_mouse);
+    bind_route("post_remote_find", h_post_remote_find);
+    bind_route("post_remote_pair", h_post_remote_pair);
+    bind_route("post_remote_forget", h_post_remote_forget);
+    bind_route("post_remote_text", h_post_remote_text);
+    bind_route("post_remote_cec", h_post_remote_cec);
+    bind_route("post_apps_install", h_post_apps_install);
+    bind_route("post_apps_install_path", h_post_apps_install_path);
+    bind_route("post_apps_uninstall", h_post_apps_uninstall);
+    bind_route("get_timers", [&](const HttpRequest& r) { return h_timers(r, false); });
+    bind_route("post_timers", [&](const HttpRequest& r) { return h_timers(r, false); });
+    bind_route("post_timers_cancel", [&](const HttpRequest& r) { return h_timers(r, true); });
+    bind_route("get_alarms", h_get_alarms);
+    bind_route("post_alarms", h_post_alarms);
+    bind_route("post_alarms_stop", [&](const HttpRequest& r) { return h_alarms_stop(r, false); });
+    bind_route("post_alarms_snooze", [&](const HttpRequest& r) { return h_alarms_stop(r, true); });
+    bind_route("get_ha_states", [&](const HttpRequest& r) { return h_ha(r, false); });
+    bind_route("post_ha_service", [&](const HttpRequest& r) { return h_ha(r, true); });
+    bind_route("post_apps_cache", h_post_apps_cache);
+    bind_route("get_apps", h_get_apps);
+    bind_route("post_apps_launch", h_post_apps_launch);
+    bind_route("get_logs", h_get_logs);
+    bind_route("get_music_spotify_status", h_any_music_spotify_prefix);
+    bind_route("get_music_spotify_callback", h_any_music_spotify_prefix);
+    bind_route("get_music_provider", h_any_music_spotify_prefix);
+    bind_route("post_music_provider", h_any_music_spotify_prefix);
+    bind_route("post_music_spotify_login", h_any_music_spotify_prefix);
+    bind_route("post_music_spotify_finish", h_any_music_spotify_prefix);
+    bind_route("post_music_spotify_browse", h_any_music_spotify_prefix);
+    bind_route("post_music_spotify_command", h_post_music_spotify_command);
+    bind_route("post_music_spotify_logout", h_any_music_spotify_prefix);
+    // POST /api/plugins/*: every route shares the JSON-body prologue; the guard (content type + same origin) runs
+    // first, as before. An unknown /api/plugins/<x> keeps the former 404 {"ok":false,"error":"Unknown plugin endpoint"}.
+    auto plugins_route = [&](auto handler) {
+        return [handler](const HttpRequest& req, const api::AuthContext&) -> HttpResponse {
+            json::Value v;
+            if (!json::Parser::parse(req.body, v) || !v.is_obj()) {
+                return HttpResponse::json("{\"ok\":false,\"error\":\"invalid json\"}", 400);
+            }
+            auto json_err = [](const std::string& msg, int code = 400) {
+                json::Value e = json::Value::make_obj();
+                e["ok"] = json::Value::make_bool(false);
+                e["error"] = json::Value::make_str(msg);
+                return HttpResponse::json(e.dump(-1), code);
+            };
+            return handler(req, v, json_err);
+        };
     };
-    const auto router_rows = api::with_transitional_row(kLegacyTable, sizeof(kLegacyTable) / sizeof(kLegacyTable[0]));
-    api::Router api_router(router_rows.data(), router_rows.size());
-    api::register_transitional_routes(api_router, legacy_api, kLegacyTable, sizeof(kLegacyTable) / sizeof(kLegacyTable[0]));
+    auto h_post_plugins_prefix = [&](const HttpRequest&, const json::Value&, const auto& json_err) -> HttpResponse {
+        return json_err("Unknown plugin endpoint", 404);
+    };
+    api_router.bind_handler("post_plugins_install", plugins_route(h_post_plugins_install));
+    api_router.route_guard("post_plugins_install", plugins_same_origin);
+    api_router.bind_handler("post_plugins_toggle", plugins_route(h_post_plugins_toggle));
+    api_router.route_guard("post_plugins_toggle", plugins_same_origin);
+    api_router.bind_handler("post_plugins_uninstall", plugins_route(h_post_plugins_uninstall));
+    api_router.route_guard("post_plugins_uninstall", plugins_same_origin);
+    api_router.bind_handler("post_plugins_settings", plugins_route(h_post_plugins_settings));
+    api_router.route_guard("post_plugins_settings", plugins_same_origin);
+    api_router.bind_handler("post_plugins_action", plugins_route(h_post_plugins_action));
+    api_router.route_guard("post_plugins_action", plugins_same_origin);
+    api_router.bind_handler("post_plugins_run", plugins_route(h_post_plugins_action));
+    api_router.route_guard("post_plugins_run", plugins_same_origin);
+    api_router.bind_handler("post_plugins_prefix", plugins_route(h_post_plugins_prefix));
+    api_router.route_guard("post_plugins_prefix", plugins_same_origin);
+    api_router.verify_complete();
     // M1 has no token store, step-up or audit consumers: fail-closed/pass-through seams (see api/middleware/*).
     api::NoTokenAuthenticator api_auth([&]() {
         std::lock_guard<std::mutex> lk(cfg_mu);
