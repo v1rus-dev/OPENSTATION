@@ -389,7 +389,12 @@ int main(int argc, char** argv) {
     // station still counts as an existing install, i.e. an upgrade, not a fresh one.
     const bool existing_install = detect_existing_install(loaded_cfg, kSecretsPath, kLastBootedFwPath);
     const bool upgrade_this_boot = is_upgrade(existing_install, cfg.ui.last_run_version, kFirmwareVersion);
-    // (Secrets migration, T-9, goes before this.)
+    // AC-6: move secrets out of config.json into secrets.json. Runs on every start (it moves data,
+    // not policy, so it is not gated by upgrade_this_boot); idempotent, see migrate_secrets().
+    {
+        const SecretsMigrationResult sm = migrate_secrets(cfg);
+        if (!sm.ok) LOGE("Main", "Secrets migration did not complete; secrets stay where they were");
+    }
     for (const auto& id : run_security_migrations(cfg, upgrade_this_boot)) {
         LOGI("Main", "Security migration applied: %s", id.c_str());
     }
@@ -4016,16 +4021,7 @@ fi
                 root["lastWeather"] = last_weather_json;
             }
         }
-        Value public_config = c.to_json();
-        public_config["assistant"]["geminiApiKey"] = Value::make_str("");
-        public_config["assistant"]["geminiApiKeySet"] = Value::make_bool(!c.assistant.gemini_api_key.empty());
-        public_config["mqtt"]["password"] = Value::make_str("");
-        public_config["mqtt"]["passwordConfigured"] = Value::make_bool(!c.mqtt.password.empty());
-        public_config["mqtt"]["passwordSet"] = Value::make_bool(!c.mqtt.password.empty());
-        if (Value* ha = &public_config["homeAssistant"]; ha->is_obj()) {
-            ha->obj_val.erase("token");
-            (*ha)["tokenSet"] = Value::make_bool(!c.home_assistant.token.empty());
-        }
+        Value public_config = c.to_public_json();
         root["alarms"] = public_config["alarms"];
         root["ringingAlarm"] = ringing_alarm_json();
         root["config"] = std::move(public_config);
@@ -4117,7 +4113,11 @@ fi
                     std::lock_guard<std::mutex> lk(cfg_mu);
                     const std::string prev_name = cfg.assistant.name;
                     const std::string prev_kws = cfg.assistant.kws_keywords;
+                    // AC-6: `before` is taken under cfg_mu ahead of from_json; the destination
+                    // binding runs under the same lock, ahead of apply_hw_config below.
+                    const DaemonConfig before = cfg;
                     cfg.from_json(v);
+                    apply_secret_bindings(before, cfg, v);
                     if (cfg.assistant.name != prev_name && cfg.assistant.kws_keywords == prev_kws) {
                         cfg.assistant.kws_keywords = cfg.assistant.name;
                         cfg.sanitize_and_validate();
@@ -4691,6 +4691,10 @@ fi
                 std::string key = c.assistant.gemini_api_key;
                 const std::string model = "gemini-3.8-live";
                 std::string proxy = c.assistant.gemini_proxy_host;
+                if (gemini_probe_requires_key(c.assistant.gemini_proxy_host, v)) {
+                    // AC-6: the stored key must not be sent to a proxy the user has not confirmed.
+                    return HttpResponse::json("{\"error\":\"proxy_requires_key\"}", 400);
+                }
                 if (v.is_obj()) {
                     if (const auto* k = v.get("geminiApiKey"); k && k->is_str() && !trim_ws_copy(k->as_str()).empty()) {
                         key = k->as_str();

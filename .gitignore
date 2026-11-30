@@ -55,3 +55,4 @@ __pycache__/
 backup/
 config.json
 *.local.json
+daemon/build-host/

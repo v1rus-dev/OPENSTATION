@@ -83,20 +83,21 @@ int main() {
     assert(l.ui.last_run_version == "1.6.5");
     unlink(tmpl);
 
-    // Minimal secrets store: round-trip, 0600, existence signal.
+    // Secrets file: round-trip, 0600, existence signal (full coverage in secrets_store_test).
     char st[] = "/tmp/secrets_store_XXXXXX";
     fd = mkstemp(st);
     assert(fd >= 0);
     close(fd);
     unlink(st);
     assert(!secrets_file_exists(st));
-    SecretsStore store(st);
-    assert(!store.load());
-    store.values["gemini_api_key"] = "k\"1\n";
-    assert(store.save());
+    Secrets none;
+    assert(secrets_read(st, none) == SecretsFileState::Absent);
+    Secrets sv;
+    sv.gemini_api_key = "k\"1\n";
+    assert(save_atomic(st, secrets_serialize(sv)).ok());
     assert(secrets_file_exists(st));
-    SecretsStore again(st);
-    assert(again.load() && again.values["gemini_api_key"] == "k\"1\n");
+    Secrets again;
+    assert(secrets_read(st, again) == SecretsFileState::Valid && again.gemini_api_key == "k\"1\n");
     unlink(st);
 
     // Audit log: one JSON line per event, 0600.

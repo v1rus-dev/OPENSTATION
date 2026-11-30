@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include "utils/json_min.hpp"
+#include "security/secrets_store.hpp"
 
 namespace openstation {
 
@@ -211,12 +212,59 @@ struct DaemonConfig {
     SecurityConfig security;
     UiConfig ui;
 
+    // Set by load(): state of secrets.json and whether config.json still carried secrets (legacy
+    // layout). Consumed by migrate_secrets(); not serialized.
+    SecretsFileState secrets_file_state = SecretsFileState::Absent;
+    bool legacy_secrets_in_config = false;
+
+    // Without secrets (geminiApiKey / mqtt.password / homeAssistant.token are omitted): used for
+    // save() and for status. Secrets live in secrets.json (AC-6).
     json::Value to_json() const;
+    // to_json() plus the secrets. Only for the migration export / rollback; never for save or API.
+    json::Value to_json_with_secrets() const;
+    // Status/API view: to_json() with secrets blanked and the `...Set` flags added.
+    json::Value to_public_json() const;
+    Secrets secrets() const { return Secrets{assistant.gemini_api_key, mqtt.password, home_assistant.token}; }
+    void apply_secrets(const Secrets& s) {
+        assistant.gemini_api_key = s.gemini_api_key;
+        mqtt.password = s.mqtt_password;
+        home_assistant.token = s.ha_token;
+    }
+    std::string secrets_path() const;  // secrets.json next to config.json
     void from_json(const json::Value& v);
     void sanitize_and_validate();
+    // Parses config.json (false when absent/unparsable), then overlays secrets.json when valid.
     bool load();
+    // Writes secrets.json (only when it differs from the stored one) and then config.json, both via
+    // save_atomic. False when either write was refused or failed; config.json is not written then.
     bool save() const;
 };
+
+// Gemini proxy hosts that may receive the stored API key without re-entering it:
+// "" (direct), "smart-auto", "ai-pool.comss.one" (values derived from proxy_selector.cpp).
+const std::vector<std::string>& builtin_gemini_proxies();
+bool is_builtin_gemini_proxy(const std::string& host);
+
+// Pure. AC-6 destination binding: erases a secret when its destination changed between `before`
+// and `after` and the request `incoming` did not pass a new value for it (absent or empty = not
+// passed). Compares normalized values (trim, lower-case host, no trailing dot, default port).
+//   mqtt.host/port -> mqtt.password; homeAssistant.url -> token;
+//   assistant.geminiProxyHost -> API key, only when the new host is not a built-in one.
+// `after` must already hold the result of from_json(incoming).
+void apply_secret_bindings(const DaemonConfig& before, DaemonConfig& after, const json::Value& incoming);
+
+// Pure. /api/assistant/test: true when the body names a Gemini proxy that is neither built-in nor
+// the stored one, but carries no API key, so the stored key must not be sent there.
+bool gemini_probe_requires_key(const std::string& stored_proxy, const json::Value& body);
+
+struct SecretsMigrationResult {
+    bool ok = true;            // false: refused (symlinked dir, failed owner fix) or a write failed
+    bool imported = false;     // secrets moved from config.json into secrets.json
+    bool corrupt = false;      // secrets.json was corrupt (quarantined, `secrets_corrupt` audited)
+};
+// Boot-time secrets migration (AC-6), runs on EVERY start (it moves data, not policy, so it is not
+// gated by is_upgrade) and is idempotent. See the state table in the plan (§7).
+SecretsMigrationResult migrate_secrets(DaemonConfig& cfg);
 
 // Numeric dotted-version comparison ("1.6.5" < "1.6.47" < "1.10.0"); missing parts count as 0,
 // non-numeric parts as 0. Pure.

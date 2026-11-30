@@ -146,7 +146,7 @@ int main() {
     assert(config.home_assistant.url == "http://192.168.0.5:8123");
 
     DaemonConfig restored;
-    restored.from_json(config.to_json());
+    restored.from_json(config.to_json_with_secrets());
     restored.sanitize_and_validate();
     assert(restored.assistant.system_prompt == selected);
     assert(restored.assistant.name == "Джарвис");

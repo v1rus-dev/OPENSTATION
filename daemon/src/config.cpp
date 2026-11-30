@@ -473,7 +473,6 @@ json::Value DaemonConfig::to_json() const {
     ast["mode"] = Value::make_str(assistant.mode);
     ast["name"] = Value::make_str(assistant.name);
     ast["wakePhrase"] = Value::make_str(assistant.wake_phrase);
-    ast["geminiApiKey"] = Value::make_str(assistant.gemini_api_key);
     ast["geminiModel"] = Value::make_str(assistant.gemini_model);
     ast["quickCommands"] = Value::make_bool(assistant.quick_commands);
     ast["geminiProxyHost"] = Value::make_str(assistant.gemini_proxy_host);
@@ -515,7 +514,6 @@ json::Value DaemonConfig::to_json() const {
     mq["host"] = Value::make_str(mqtt.host);
     mq["port"] = Value::make_int(mqtt.port);
     mq["username"] = Value::make_str(mqtt.username);
-    mq["password"] = Value::make_str(mqtt.password);
     mq["baseTopic"] = Value::make_str(mqtt.base_topic);
     mq["discovery"] = Value::make_bool(mqtt.discovery);
     root["mqtt"] = std::move(mq);
@@ -550,7 +548,6 @@ json::Value DaemonConfig::to_json() const {
 
     Value ha = Value::make_obj();
     ha["url"] = Value::make_str(home_assistant.url);
-    ha["token"] = Value::make_str(home_assistant.token);
     root["homeAssistant"] = std::move(ha);
 
     Value sec = Value::make_obj();
@@ -690,7 +687,12 @@ void DaemonConfig::from_json(const json::Value& v) {
         if (auto* x = ast->get("name"); x && x->is_str()) assistant.name = x->as_str();
         if (auto* x = ast->get("wakePhrase"); x && x->is_str()) assistant.wake_phrase = x->as_str();
         // Empty = preserve stored secret because status JSON masks secrets.
-        if (auto* x = ast->get("geminiApiKey"); x && x->is_str() && !x->as_str().empty()) assistant.gemini_api_key = x->as_str();
+        // Explicit clear flag (like homeAssistant.clearToken): empty alone means "not passed".
+        if (auto* clr = ast->get("clearGeminiApiKey"); clr && clr->is_bool() && clr->as_bool()) {
+            assistant.gemini_api_key.clear();
+        } else if (auto* x = ast->get("geminiApiKey"); x && x->is_str() && !x->as_str().empty()) {
+            assistant.gemini_api_key = x->as_str();
+        }
         if (auto* x = ast->get("geminiModel"); x && x->is_str() && !x->as_str().empty()) assistant.gemini_model = x->as_str();
         if (auto* x = ast->get("geminiProxyHost"); x && x->is_str()) assistant.gemini_proxy_host = x->as_str();
         if (auto* x = ast->get("voiceName"); x && x->is_str()) assistant.voice_name = x->as_str();
@@ -732,7 +734,11 @@ void DaemonConfig::from_json(const json::Value& v) {
         if (auto* x = mq->get("host"); x && x->is_str()) mqtt.host = x->as_str();
         if (auto* x = mq->get("port"); x && x->is_num()) mqtt.port = x->as_int();
         if (auto* x = mq->get("username"); x && x->is_str()) mqtt.username = x->as_str();
-        if (auto* x = mq->get("password"); x && x->is_str() && !x->as_str().empty()) mqtt.password = x->as_str();
+        if (auto* clr = mq->get("clearPassword"); clr && clr->is_bool() && clr->as_bool()) {
+            mqtt.password.clear();
+        } else if (auto* x = mq->get("password"); x && x->is_str() && !x->as_str().empty()) {
+            mqtt.password = x->as_str();
+        }
         if (auto* x = mq->get("baseTopic"); x && x->is_str()) mqtt.base_topic = x->as_str();
         if (auto* x = mq->get("discovery"); x && x->is_bool()) mqtt.discovery = x->as_bool();
     }
@@ -798,54 +804,95 @@ void DaemonConfig::from_json(const json::Value& v) {
     sanitize_and_validate();
 }
 
+std::string DaemonConfig::secrets_path() const {
+    const auto slash = path.find_last_of('/');
+    return (slash == std::string::npos ? std::string(".") : path.substr(0, slash)) + "/secrets.json";
+}
+
+json::Value DaemonConfig::to_json_with_secrets() const {
+    json::Value j = to_json();
+    j["assistant"]["geminiApiKey"] = json::Value::make_str(assistant.gemini_api_key);
+    j["mqtt"]["password"] = json::Value::make_str(mqtt.password);
+    j["homeAssistant"]["token"] = json::Value::make_str(home_assistant.token);
+    return j;
+}
+
+json::Value DaemonConfig::to_public_json() const {
+    using json::Value;
+    Value j = to_json();
+    j["assistant"]["geminiApiKey"] = Value::make_str("");
+    j["assistant"]["geminiApiKeySet"] = Value::make_bool(!assistant.gemini_api_key.empty());
+    j["mqtt"]["password"] = Value::make_str("");
+    j["mqtt"]["passwordConfigured"] = Value::make_bool(!mqtt.password.empty());
+    j["mqtt"]["passwordSet"] = Value::make_bool(!mqtt.password.empty());
+    if (Value* ha = &j["homeAssistant"]; ha->is_obj()) {
+        ha->obj_val.erase("token");
+        (*ha)["tokenSet"] = Value::make_bool(!home_assistant.token.empty());
+    }
+    return j;
+}
+
 bool DaemonConfig::load() {
+    legacy_secrets_in_config = false;
+    bool loaded = false;
     FILE* fp = fopen(path.c_str(), "rb");
     if (!fp) {
         LOGI("Config", "No existing config at %s, using defaults", path.c_str());
-        return false;
+    } else {
+        std::string data;
+        char buf[4096];
+        while (size_t n = fread(buf, 1, sizeof(buf), fp)) {
+            data.append(buf, n);
+        }
+        fclose(fp);
+        json::Value v;
+        if (!json::Parser::parse(data, v)) {
+            LOGW("Config", "Failed to parse %s, using defaults", path.c_str());
+        } else {
+            from_json(v);
+            auto non_empty = [&](const char* a, const char* b) {
+                const json::Value* o = v.get(a);
+                const json::Value* x = o ? o->get(b) : nullptr;
+                return x && x->is_str() && !x->as_str().empty();
+            };
+            legacy_secrets_in_config = non_empty("assistant", "geminiApiKey") || non_empty("mqtt", "password") ||
+                                       non_empty("homeAssistant", "token");
+            loaded = true;
+            LOGI("Config", "Loaded config from %s", path.c_str());
+        }
     }
-    std::string data;
-    char buf[4096];
-    while (size_t n = fread(buf, 1, sizeof(buf), fp)) {
-        data.append(buf, n);
+    // secrets.json is overlaid even when config.json is missing/corrupt. A valid file is the single
+    // source of truth: legacy values from config.json (e.g. after a downgrade) are ignored.
+    Secrets s;
+    secrets_file_state = secrets_read(secrets_path(), s);
+    if (secrets_file_state == SecretsFileState::Valid) {
+        apply_secrets(s);
+        sanitize_and_validate();
+    } else if (secrets_file_state == SecretsFileState::Corrupt) {
+        LOGW("Config", "secrets.json is unreadable or corrupt");
     }
-    fclose(fp);
-    json::Value v;
-    if (!json::Parser::parse(data, v)) {
-        LOGW("Config", "Failed to parse %s, using defaults", path.c_str());
-        return false;
-    }
-    from_json(v);
-    LOGI("Config", "Loaded config from %s", path.c_str());
-    return true;
+    return loaded;
 }
 
 bool DaemonConfig::save() const {
-    auto slash = path.find_last_of('/');
-    if (slash != std::string::npos) {
-        std::string dir = path.substr(0, slash);
-        mkdir(dir.c_str(), 0755);
+    // Order matters: secrets.json first, config.json (without secrets) second, so a crash between
+    // the two never loses a secret (the old config.json still carries it until the new one lands).
+    const Secrets want = secrets();
+    Secrets stored;
+    const SecretsFileState st = secrets_read(secrets_path(), stored);
+    // Absent file == empty secrets (nothing to write); a corrupt file is left alone while we hold
+    // no secrets (evidence), and replaced once we do.
+    const bool need = st == SecretsFileState::Valid ? stored != want : want.any();
+    if (need) {
+        const SaveResult r = save_atomic(secrets_path(), secrets_serialize(want));
+        if (!r.ok()) {
+            LOGE("Config", "Failed to write secrets.json (error %d, errno %d)", static_cast<int>(r.err), r.sys_errno);
+            return false;
+        }
     }
-    std::string tmp = path + ".tmp";
-    FILE* fp = fopen(tmp.c_str(), "wb");
-    if (!fp) {
-        LOGE("Config", "Failed to open %s for writing: %s", tmp.c_str(), strerror(errno));
-        return false;
-    }
-    std::string body = to_json().dump(2) + "\n";
-    size_t written = fwrite(body.data(), 1, body.size(), fp);
-    // Buffered write errors (e.g. ENOSPC) only surface at fflush/fclose; never rename a truncated file over the good config.
-    bool ok = (written == body.size());
-    if (fflush(fp) != 0) ok = false;
-    fsync(fileno(fp));
-    if (fclose(fp) != 0) ok = false;
-    if (!ok) {
-        LOGE("Config", "Failed to write %s: %s", tmp.c_str(), strerror(errno));
-        unlink(tmp.c_str());
-        return false;
-    }
-    if (rename(tmp.c_str(), path.c_str()) != 0) {
-        LOGE("Config", "Failed to rename %s -> %s: %s", tmp.c_str(), path.c_str(), strerror(errno));
+    const SaveResult r = save_atomic(path, to_json().dump(2) + "\n");
+    if (!r.ok()) {
+        LOGE("Config", "Failed to write %s (error %d, errno %d)", path.c_str(), static_cast<int>(r.err), r.sys_errno);
         return false;
     }
     return true;
@@ -931,6 +978,141 @@ std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade
         cfg.security.migrations.push_back(id);
     }
     return applied;
+}
+
+// ---- AC-6: secrets bound to their destination --------------------------------------------------
+
+const std::vector<std::string>& builtin_gemini_proxies() {
+    // proxy_selector.cpp has no constant: "" = direct connection (:70), "smart-auto" (:82, :125),
+    // "ai-pool.comss.one" = fallback host (:125). Shared with the /api/assistant/test probe.
+    static const std::vector<std::string> list = {"", "smart-auto", "ai-pool.comss.one"};
+    return list;
+}
+
+namespace {
+std::string lower_ascii(std::string s) {
+    for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return s;
+}
+
+// trim, lower-case, drop trailing dots ("Example.COM." -> "example.com")
+std::string norm_host(const std::string& h) {
+    std::string s = lower_ascii(trim_ws(h));
+    while (!s.empty() && s.back() == '.') s.pop_back();
+    return s;
+}
+
+// trim, lower-case scheme+host, drop trailing dot of the host, trailing slashes and the default port
+std::string norm_url(const std::string& u) {
+    std::string s = trim_ws(u);
+    while (!s.empty() && s.back() == '/') s.pop_back();
+    std::string scheme;
+    const auto sep = s.find("://");
+    if (sep != std::string::npos) {
+        scheme = lower_ascii(s.substr(0, sep));
+        s = s.substr(sep + 3);
+    }
+    const auto end = s.find_first_of("/?#");
+    std::string auth = lower_ascii(s.substr(0, end));
+    const std::string rest = end == std::string::npos ? std::string() : s.substr(end);
+    std::string port;
+    const auto colon = auth.rfind(':');
+    if (colon != std::string::npos && auth.find(']', colon) == std::string::npos) {
+        port = auth.substr(colon + 1);
+        auth.resize(colon);
+    }
+    while (!auth.empty() && auth.back() == '.') auth.pop_back();
+    if ((scheme == "http" && port == "80") || (scheme == "https" && port == "443")) port.clear();
+    return scheme + "://" + auth + (port.empty() ? "" : ":" + port) + rest;
+}
+
+// "Passed" = a non-empty string value in the request (absent and "" both mean not passed).
+bool secret_passed(const json::Value& incoming, const char* obj, const char* key) {
+    const json::Value* o = incoming.get(obj);
+    const json::Value* x = o && o->is_obj() ? o->get(key) : nullptr;
+    return x && x->is_str() && !x->as_str().empty();
+}
+
+int mqtt_port_or_default(int p) { return p > 0 ? p : 1883; }
+} // namespace
+
+bool is_builtin_gemini_proxy(const std::string& host) {
+    const std::string n = norm_host(host);
+    const auto& l = builtin_gemini_proxies();
+    return std::find(l.begin(), l.end(), n) != l.end();
+}
+
+void apply_secret_bindings(const DaemonConfig& before, DaemonConfig& after, const json::Value& incoming) {
+    if (!incoming.is_obj()) return;
+    // A secret passed in the same request together with its new destination is kept (spec order:
+    // the new secret is applied first, the old one is erased only when nothing new came with it).
+    if ((norm_host(before.mqtt.host) != norm_host(after.mqtt.host) ||
+         mqtt_port_or_default(before.mqtt.port) != mqtt_port_or_default(after.mqtt.port)) &&
+        !secret_passed(incoming, "mqtt", "password")) {
+        after.mqtt.password.clear();
+    }
+    if (norm_url(before.home_assistant.url) != norm_url(after.home_assistant.url) &&
+        !secret_passed(incoming, "homeAssistant", "token")) {
+        after.home_assistant.token.clear();
+    }
+    if (norm_host(before.assistant.gemini_proxy_host) != norm_host(after.assistant.gemini_proxy_host) &&
+        !is_builtin_gemini_proxy(after.assistant.gemini_proxy_host) &&
+        !secret_passed(incoming, "assistant", "geminiApiKey")) {
+        after.assistant.gemini_api_key.clear();
+    }
+}
+
+bool gemini_probe_requires_key(const std::string& stored_proxy, const json::Value& body) {
+    if (!body.is_obj()) return false;
+    const json::Value* p = body.get("geminiProxyHost");
+    if (!p || !p->is_str()) return false;
+    const json::Value* k = body.get("geminiApiKey");
+    if (k && k->is_str() && !trim_ws(k->as_str()).empty()) return false;
+    // Same host as the stored one is the existing-install case (accepted risk, key already goes there).
+    return !is_builtin_gemini_proxy(p->as_str()) && norm_host(p->as_str()) != norm_host(stored_proxy);
+}
+
+// ---- AC-6: boot-time migration of secrets out of config.json -----------------------------------
+
+SecretsMigrationResult migrate_secrets(DaemonConfig& cfg) {
+    SecretsMigrationResult res;
+    const auto slash = cfg.path.find_last_of('/');
+    const std::string dir = slash == std::string::npos ? "." : (slash == 0 ? "/" : cfg.path.substr(0, slash));
+    const SaveResult dr = secure_data_dir(dir);
+    if (!dr.ok()) {
+        LOGE("Config", "Data directory refused (error %d, errno %d); secrets migration skipped",
+             static_cast<int>(dr.err), dr.sys_errno);
+        res.ok = false;
+        return res;
+    }
+    const bool legacy = cfg.legacy_secrets_in_config;
+    if (cfg.secrets_file_state == SecretsFileState::Corrupt) {
+        // Never erase the broken file: keep one copy for inspection. Old values in config.json (if
+        // any) were left untouched by load() and are imported below.
+        const bool quarantined = secrets_quarantine(cfg.secrets_path());
+        audit_append("secrets_corrupt", {{"file", "secrets.json"},
+                                         {"quarantined", quarantined ? "yes" : "no"},
+                                         {"config_had_secrets", legacy ? "yes" : "no"}});
+        LOGW("Config", "secrets.json was corrupt (quarantined: %s)", quarantined ? "yes" : "no");
+        if (!quarantined) res.ok = false;
+        res.corrupt = true;
+        cfg.secrets_file_state = SecretsFileState::Absent;
+    }
+    if (!legacy) return res;  // nothing to move (absent+none, valid+none, corrupt+none)
+
+    // absent/corrupt + legacy: import; valid + legacy: secrets.json wins (already overlaid by load()),
+    // legacy values are dropped. Either way save() writes secrets.json first, then config.json
+    // without secrets; a crash in between is recovered by the next boot (same table).
+    if (!cfg.save()) {
+        res.ok = false;
+        return res;
+    }
+    secure_data_dir(dir);  // removes any leftover *.tmp*
+    res.imported = true;
+    cfg.legacy_secrets_in_config = false;
+    cfg.secrets_file_state = cfg.secrets().any() ? SecretsFileState::Valid : cfg.secrets_file_state;
+    LOGI("Config", "Secrets moved out of config.json");
+    return res;
 }
 
 } // namespace openstation

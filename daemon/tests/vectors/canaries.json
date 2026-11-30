@@ -1,0 +1,19 @@
+{
+  "gemini_api_key": "CANARY-GEMINI-3f9a1c7e5b2d4081a6c9",
+  "mqtt_password": "CANARY-MQTT-77d0e2b94a1f35c8",
+  "ha_token": "CANARY-HA-b81c4e6f0a92d37e5514",
+  "post_config_body": {
+    "assistant": {
+      "geminiApiKey": "CANARY-BODY-GEMINI-a41e9c07d2b6",
+      "geminiProxyHost": "canary-proxy.example.com"
+    },
+    "mqtt": {
+      "host": "canary-broker.example.com",
+      "password": "CANARY-BODY-MQTT-5c2f8e13b7a0"
+    },
+    "homeAssistant": {
+      "url": "http://canary-ha.example.com:8123",
+      "token": "CANARY-BODY-HA-90d6a3f1c84e"
+    }
+  }
+}

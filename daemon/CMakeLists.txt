@@ -199,7 +199,8 @@ if(OPENSTATION_BUILD_TESTS)
         openstation_add_test(${t} tests/${t}.cpp)
     endforeach()
 
-    foreach(t assistant_personality_config_test config_defaults_test upgrade_detection_test)
+    foreach(t assistant_personality_config_test config_defaults_test upgrade_detection_test
+              secret_binding_test canary_logs_test)
         openstation_add_test(${t}
             tests/${t}.cpp
             src/config.cpp
@@ -207,6 +208,11 @@ if(OPENSTATION_BUILD_TESTS)
             src/security/audit_log.cpp
         )
     endforeach()
+    target_compile_definitions(canary_logs_test PRIVATE
+        OPENSTATION_TEST_VECTORS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/vectors")
+
+    openstation_add_test(secrets_store_test tests/secrets_store_test.cpp src/security/secrets_store.cpp)
+    openstation_add_test(audit_log_test tests/audit_log_test.cpp src/security/audit_log.cpp)
 
     openstation_add_test(tool_declarations_test
         tests/tool_declarations_test.cpp

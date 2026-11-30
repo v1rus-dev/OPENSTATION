@@ -194,6 +194,49 @@ if ($idOut -notmatch "uid=0") {
 }
 Wait-BootCompleted -TimeoutSec 60
 
+# AC-6: the daemon keeps gemini/mqtt/HA secrets in secrets.json; older daemons read them only from
+# config.json. Stop the daemon (so it cannot rewrite config.json) and merge the secrets back first.
+Write-Host "[0/4] Возврат секретов из secrets.json в config.json..." -ForegroundColor Yellow
+Invoke-AdbSh @'
+killall openstationd 2>/dev/null || true
+i=0
+while [ $i -lt 5 ]; do
+    pidof openstationd >/dev/null 2>&1 || break
+    i=$((i+1))
+    sleep 1
+done
+killall -9 openstationd 2>/dev/null || true
+'@
+$secText = ((Invoke-AdbSh "cat /data/local/openstation/secrets.json 2>/dev/null || true") | Out-String).Trim()
+if ($secText) {
+    $mergeOk = $false
+    try {
+        $secObj = $secText | ConvertFrom-Json
+        $cfgText = ((Invoke-AdbSh "cat /data/local/openstation/config.json 2>/dev/null || true") | Out-String).Trim()
+        if ($cfgText) { $cfgObj = $cfgText | ConvertFrom-Json } else { $cfgObj = [pscustomobject]@{} }
+        $pairs = @(
+            @("assistant", "geminiApiKey", [string]$secObj.gemini_api_key),
+            @("mqtt", "password", [string]$secObj.mqtt_password),
+            @("homeAssistant", "token", [string]$secObj.ha_token)
+        )
+        foreach ($p in $pairs) {
+            if ([string]::IsNullOrEmpty($p[2])) { continue }
+            if (-not ($cfgObj.PSObject.Properties.Name -contains $p[0]) -or $null -eq $cfgObj.($p[0])) {
+                $cfgObj | Add-Member -Force -NotePropertyName $p[0] -NotePropertyValue ([pscustomobject]@{})
+            }
+            $cfgObj.($p[0]) | Add-Member -Force -NotePropertyName $p[1] -NotePropertyValue $p[2]
+        }
+        $mergedJson = ($cfgObj | ConvertTo-Json -Depth 10) -replace "`r", ""
+        $b64Merged = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($mergedJson + "`n"))
+        # Write next to the target, 0600, then rename; secrets.json is removed only after the rename succeeded.
+        Invoke-AdbSh "echo $b64Merged | base64 -d > /data/local/openstation/config.json.merge && chmod 600 /data/local/openstation/config.json.merge && mv -f /data/local/openstation/config.json.merge /data/local/openstation/config.json && rm -f /data/local/openstation/secrets.json"
+        $mergeOk = $true
+    } catch {
+        Write-Host "ПРЕДУПРЕЖДЕНИЕ: не удалось слить secrets.json в config.json: $($_.Exception.Message). Файл secrets.json оставлен." -ForegroundColor DarkYellow
+    }
+    if ($mergeOk) { Write-Host "Секреты возвращены в config.json" -ForegroundColor Gray }
+}
+
 Write-Host "[1/4] Остановка openstationd и восстановление /vendor/bin/rc_local.sh и переименованных APK..." -ForegroundColor Yellow
 Invoke-AdbSh @'
 set -e
