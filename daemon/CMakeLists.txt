@@ -56,6 +56,8 @@ if(ANDROID)
     add_executable(openstationd
         src/main.cpp
         src/config.cpp
+        src/security/secrets_store.cpp
+        src/security/audit_log.cpp
         src/system/station_helpers.cpp
         src/hw/alsa_mixer.cpp
         src/hw/framebuffer_hw.cpp
@@ -192,10 +194,14 @@ if(OPENSTATION_BUILD_TESTS)
         openstation_add_test(${t} tests/${t}.cpp)
     endforeach()
 
-    openstation_add_test(assistant_personality_config_test
-        tests/assistant_personality_config_test.cpp
-        src/config.cpp
-    )
+    foreach(t assistant_personality_config_test config_defaults_test upgrade_detection_test)
+        openstation_add_test(${t}
+            tests/${t}.cpp
+            src/config.cpp
+            src/security/secrets_store.cpp
+            src/security/audit_log.cpp
+        )
+    endforeach()
 
     openstation_add_test(tool_declarations_test
         tests/tool_declarations_test.cpp

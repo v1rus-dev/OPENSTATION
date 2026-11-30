@@ -1,5 +1,7 @@
 #include "config.hpp"
 #include "utils/logger.hpp"
+#include "security/audit_log.hpp"
+#include "security/secrets_store.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -139,6 +141,23 @@ std::string sanitize_git_branch(const std::string& raw) {
     }
     return s;
 }
+
+
+// --- system_prompt_default_v1 -------------------------------------------------
+// Exact texts of the pre-M0 defaults (from a78d326) that claimed root access / shell_exec.
+// Only a byte-for-byte match (after trimming) is replaced; customized prompts are never touched.
+const char kOldDaemonDefaultPrompt[] =
+        "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). "
+        "Говори о себе исключительно в женском роде («я готова», «я нашла», «я включила», «я сделала»). "
+        "Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). "
+        "Обязательно используй локальные инструменты: web_search, get_weather, fetch_url и http_request для погоды, новостей, курсов валют, любых фактов и умного дома; "
+        "shell_exec, system_info, device_power, set_volume, set_eq_preset, set_audio_route, play_sound, set_mic_mute, set_led_ring, set_led_screen, "
+        "show_screen_banner, manage_timer, tv_hdmi_cec, remote_control, type_text, music_control, manage_apps и mqtt_publish для полного управления колонкой и Android TV.";
+// Launcher "universal" preset (AssistantPersonalities.kt) before and after the root-wording removal.
+const char kOldLauncherUniversalPrompt[] =
+    "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
+const char kNewLauncherUniversalPrompt[] =
+    "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
 
 } // namespace
 
@@ -534,6 +553,18 @@ json::Value DaemonConfig::to_json() const {
     ha["token"] = Value::make_str(home_assistant.token);
     root["homeAssistant"] = std::move(ha);
 
+    Value sec = Value::make_obj();
+    Value mig = Value::make_arr();
+    for (const auto& id : security.migrations) mig.arr_val.push_back(Value::make_str(id));
+    sec["migrations"] = std::move(mig);
+    sec["legacyLoopbackAuth"] = Value::make_str(security.legacy_loopback_auth);
+    root["security"] = std::move(sec);
+
+    Value uiv = Value::make_obj();
+    uiv["lastRunVersion"] = Value::make_str(ui.last_run_version);
+    uiv["securityNoticeShown"] = Value::make_bool(ui.security_notice_shown);
+    root["ui"] = std::move(uiv);
+
     return root;
 }
 
@@ -750,6 +781,20 @@ void DaemonConfig::from_json(const json::Value& v) {
         }
     }
 
+    if (auto* sec = v.get("security"); sec && sec->is_obj()) {
+        if (auto* m = sec->get("migrations"); m && m->is_arr()) {
+            security.migrations.clear();
+            for (const auto& item : m->arr_val) {
+                if (item.is_str() && !item.as_str().empty()) security.migrations.push_back(item.as_str());
+            }
+        }
+        if (auto* x = sec->get("legacyLoopbackAuth"); x && x->is_str()) security.legacy_loopback_auth = x->as_str();
+    }
+    if (auto* u = v.get("ui"); u && u->is_obj()) {
+        if (auto* x = u->get("lastRunVersion"); x && x->is_str()) ui.last_run_version = x->as_str();
+        if (auto* x = u->get("securityNoticeShown"); x && x->is_bool()) ui.security_notice_shown = x->as_bool();
+    }
+
     sanitize_and_validate();
 }
 
@@ -804,6 +849,79 @@ bool DaemonConfig::save() const {
         return false;
     }
     return true;
+}
+
+bool version_lt(const std::string& a, const std::string& b) {
+    auto next = [](const std::string& s, size_t& pos) -> long {
+        long n = 0;
+        bool numeric = true;
+        for (; pos < s.size() && s[pos] != '.'; ++pos) {
+            if (s[pos] >= '0' && s[pos] <= '9') n = std::min(n * 10 + (s[pos] - '0'), 1000000000L);
+            else numeric = false;
+        }
+        if (pos < s.size()) ++pos; // skip '.'
+        return numeric ? n : 0;
+    };
+    size_t pa = 0, pb = 0;
+    while (pa < a.size() || pb < b.size()) {
+        const long x = next(a, pa), y = next(b, pb);
+        if (x != y) return x < y;
+    }
+    return false;
+}
+
+bool detect_existing_install(bool loaded_cfg, const std::string& secrets_path, const std::string& legacy_marker_path) {
+    if (loaded_cfg) return true;
+    if (secrets_file_exists(secrets_path)) return true;
+    struct stat st {};
+    return ::stat(legacy_marker_path.c_str(), &st) == 0;
+}
+
+bool is_upgrade(bool existing_install, const std::string& last_run_version, const std::string& current_version) {
+    return existing_install && (last_run_version.empty() || version_lt(last_run_version, current_version));
+}
+
+const std::vector<std::string>& security_migration_ids() {
+    static const std::vector<std::string> ids = {"agent_mode_reset_v1", "system_prompt_default_v1"};
+    return ids;
+}
+
+namespace {
+bool migration_done(const DaemonConfig& cfg, const std::string& id) {
+    return std::find(cfg.security.migrations.begin(), cfg.security.migrations.end(), id) != cfg.security.migrations.end();
+}
+
+std::string trim_ws(const std::string& s) {
+    size_t b = 0, e = s.size();
+    while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+    while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
+    return s.substr(b, e - b);
+}
+} // namespace
+
+std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade) {
+    std::vector<std::string> applied;
+    for (const auto& id : security_migration_ids()) {
+        if (migration_done(cfg, id)) continue;
+        if (upgrade) {
+            if (id == "agent_mode_reset_v1") {
+                // Pre-M0 builds forced agent_mode=true (the LLM could run shell commands); reset once.
+                // A later manual enable is kept because the id stays recorded.
+                cfg.assistant.agent_mode = false;
+            } else if (id == "system_prompt_default_v1") {
+                const std::string cur = trim_ws(cfg.assistant.system_prompt);
+                if (cur == trim_ws(kOldDaemonDefaultPrompt)) {
+                    cfg.assistant.system_prompt = DaemonConfig().assistant.system_prompt;
+                } else if (cur == trim_ws(kOldLauncherUniversalPrompt)) {
+                    cfg.assistant.system_prompt = kNewLauncherUniversalPrompt;
+                } // else: user-customized prompt, left unchanged
+            }
+            applied.push_back(id);
+            audit_append("migration_applied", {{"id", id}});
+        }
+        cfg.security.migrations.push_back(id);
+    }
+    return applied;
 }
 
 } // namespace openstation

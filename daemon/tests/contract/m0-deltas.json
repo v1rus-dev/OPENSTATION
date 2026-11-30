@@ -4,6 +4,26 @@
       "path": "config.assistant.systemPrompt",
       "ac": "AC-2",
       "note": "T-4: default assistant system prompt no longer mentions shell_exec or full root access (removed LLM root-shell)."
+    },
+    {
+      "path": "assistant.agentMode",
+      "ac": "AC-3",
+      "note": "T-5: default agentMode=false (opt-in); old installs reset once by agent_mode_reset_v1."
+    },
+    {
+      "path": "config.assistant.agentMode",
+      "ac": "AC-3",
+      "note": "T-5: same as assistant.agentMode, config mirror."
+    },
+    {
+      "path": "config.security",
+      "ac": "AC-3",
+      "note": "T-5: new security section {migrations, legacyLoopbackAuth} in the config."
+    },
+    {
+      "path": "config.ui",
+      "ac": "AC-3, AC-8",
+      "note": "T-5: new ui section {lastRunVersion, securityNoticeShown} (upgrade detection / notice)."
     }
   ]
 }

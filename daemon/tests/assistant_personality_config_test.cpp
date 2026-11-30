@@ -20,7 +20,7 @@ int main() {
     using namespace openstation;
 
     DaemonConfig defaults;
-    assert(defaults.assistant.agent_mode == true);
+    assert(defaults.assistant.agent_mode == false);
     assert(defaults.network.wifi_adb_enabled == true);
     assert(defaults.assistant.gemini_model == "gemini-3.8-live");
     assert(defaults.assistant.wake_phrase == "alisa");

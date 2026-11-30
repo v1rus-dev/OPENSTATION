@@ -7,6 +7,7 @@
 #include "assistant/proxy_selector.hpp"
 #include "build_flags.hpp"
 #include "config.hpp"
+#include "security/secrets_store.hpp"
 #include "hw/alsa_card_discovery.hpp"
 #include "hw/alsa_mixer.hpp"
 #include "hw/audio_engine.hpp"
@@ -70,7 +71,6 @@ constexpr const char* kFirmwareVersion = "1.6.47";
 constexpr const char* kPostOtaWizardPath = "/data/local/openstation/post_ota_wizard.ver";
 constexpr const char* kLastBootedFwPath = "/data/local/openstation/.last_booted_fw_ver";
 constexpr const char* kVolumeTargetPath = "/data/local/openstation/volume_target";
-constexpr const char* kStockAgentMigratedPath = "/data/local/openstation/.stock_agent_162";
 constexpr const char* kVoiceTimeoutMigratedPath = "/data/local/openstation/.voice_timeout_164";
 constexpr const char* kSmartProxyMigratedPath = "/data/local/openstation/.smart_proxy_1625";
 constexpr const char* kVqeInputMigratedPath = "/data/local/openstation/.vqe_input_1627";
@@ -385,6 +385,14 @@ int main(int argc, char** argv) {
 
     DaemonConfig cfg;
     const bool loaded_cfg = cfg.load();
+    // Computed BEFORE kLastBootedFwPath is (re)written below: a corrupt config.json on a live
+    // station still counts as an existing install, i.e. an upgrade, not a fresh one.
+    const bool existing_install = detect_existing_install(loaded_cfg, kSecretsPath, kLastBootedFwPath);
+    const bool upgrade_this_boot = is_upgrade(existing_install, cfg.ui.last_run_version, kFirmwareVersion);
+    // (Secrets migration, T-9, goes before this.)
+    for (const auto& id : run_security_migrations(cfg, upgrade_this_boot)) {
+        LOGI("Main", "Security migration applied: %s", id.c_str());
+    }
     if (loaded_cfg && !file_exists_plain(kVqeInputMigratedPath)) {
         // Older installers seeded direct ALSA. Prefer the stock VQE input
         // once on upgrade. Explicit changes after this migration are retained.
@@ -414,14 +422,8 @@ int main(int argc, char** argv) {
         }
         if (saved) write_text_file_atomic(kVoiceTimeoutMigratedPath, "1\n");
     }
-    if (!file_exists_plain(kStockAgentMigratedPath)) {
-        if (!cfg.assistant.agent_mode) {
-            cfg.assistant.agent_mode = true;
-            cfg.save();
-            LOGI("Main", "Activated stock ADB Agent mode (agent_mode=true) for v%s", kFirmwareVersion);
-        }
-        write_text_file_atomic(kStockAgentMigratedPath, std::string(kFirmwareVersion) + "\n");
-    }
+    cfg.ui.last_run_version = kFirmwareVersion;
+    cfg.save();
     {
         const std::string prev_booted_fw = read_first_line(kLastBootedFwPath);
         if (prev_booted_fw != kFirmwareVersion) {

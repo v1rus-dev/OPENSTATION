@@ -124,7 +124,7 @@ struct AssistantConfig {
     int kws_threads = 1;
     bool chime_enabled = true;
     bool google_search = false;
-    bool agent_mode = true;
+    bool agent_mode = false; // M0: opt-in only; old installs are reset once by agent_mode_reset_v1
     bool echo_guard = true;
     bool free_barge_in = false;
     bool quiet_whisper_reply = false;
@@ -181,6 +181,16 @@ struct HomeAssistantConfig {
     std::string token; // long-lived access token; never exposed via status JSON
 };
 
+struct SecurityConfig {
+    std::vector<std::string> migrations;       // ids of one-shot security migrations already applied
+    std::string legacy_loopback_auth = "off";  // consumed by the HTTP auth task (later in M0)
+};
+
+struct UiConfig {
+    std::string last_run_version;         // firmware version of the previous start ("" = unknown/legacy)
+    bool security_notice_shown = false;   // upgrade notice acknowledged by the user
+};
+
 struct DaemonConfig {
     std::string path = "/data/local/openstation/config.json";
     int web_port = 8080;
@@ -198,6 +208,8 @@ struct DaemonConfig {
     NetworkConfig network;
     std::vector<AlarmEntry> alarms;
     HomeAssistantConfig home_assistant;
+    SecurityConfig security;
+    UiConfig ui;
 
     json::Value to_json() const;
     void from_json(const json::Value& v);
@@ -205,5 +217,26 @@ struct DaemonConfig {
     bool load();
     bool save() const;
 };
+
+// Numeric dotted-version comparison ("1.6.5" < "1.6.47" < "1.10.0"); missing parts count as 0,
+// non-numeric parts as 0. Pure.
+bool version_lt(const std::string& a, const std::string& b);
+
+// existing_install = config loaded OR secrets file present OR legacy firmware marker present.
+// A corrupt config.json on a live station (load() false) is thus still an existing install.
+bool detect_existing_install(bool loaded_cfg, const std::string& secrets_path, const std::string& legacy_marker_path);
+
+// Pure: an upgrade needs an existing install and an unknown or older last_run_version.
+bool is_upgrade(bool existing_install, const std::string& last_run_version, const std::string& current_version);
+
+// Ids of the one-shot security migrations implemented so far. Later M0 tasks append their ids
+// (wyoming_disable_v1, ota_repo_fork_v1, rc_local_adb_gate_v1, ...) together with the migration itself.
+const std::vector<std::string>& security_migration_ids();
+
+// Runs the pure config-rewrite security migrations. Only acts when `upgrade`; each is idempotent
+// via cfg.security.migrations. On a fresh install (!upgrade) nothing is changed except that every
+// id is recorded as applied, so a later upgrade does not repeat them. Returns the ids applied
+// this call (empty on fresh install / re-run). The caller saves the config.
+std::vector<std::string> run_security_migrations(DaemonConfig& cfg, bool upgrade);
 
 } // namespace openstation

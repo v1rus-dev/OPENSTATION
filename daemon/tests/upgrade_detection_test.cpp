@@ -1,0 +1,166 @@
+// Upgrade detection, version_lt and security migrations (AC-3, AC-8).
+#include "config.hpp"
+#include "security/audit_log.hpp"
+#include "security/secrets_store.hpp"
+
+#include <algorithm>
+#include <cassert>
+#include <cstdio>
+#include <fstream>
+#include <string>
+#include <unistd.h>
+
+using namespace openstation;
+
+namespace {
+const std::string kOldDefaultPrompt = [] {
+    // Pre-M0 default (a78d326), typed independently of config.cpp so a typo there is caught.
+    return std::string(
+        "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). "
+        "Говори о себе исключительно в женском роде («я готова», «я нашла», «я включила», «я сделала»). "
+        "Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). "
+        "Обязательно используй локальные инструменты: web_search, get_weather, fetch_url и http_request для погоды, новостей, курсов валют, любых фактов и умного дома; "
+        "shell_exec, system_info, device_power, set_volume, set_eq_preset, set_audio_route, play_sound, set_mic_mute, set_led_ring, set_led_screen, "
+        "show_screen_banner, manage_timer, tv_hdmi_cec, remote_control, type_text, music_control, manage_apps и mqtt_publish для полного управления колонкой и Android TV.");
+}();
+const std::string kOldLauncherPrompt =
+    "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (полный root-доступ и живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
+const std::string kNewLauncherPrompt =
+    "Ты — девушка, голосовая помощница Алиса на умной колонке Яндекс Станция Макс с открытой прошивкой OpenStation Max (живой доступ в интернет). Отвечай по-русски живо, дружелюбно, естественно и кратко (1-3 предложения, если не просят подробнее). Обязательно используй локальные инструменты: web_search, get_weather, fetch_url, set_volume, set_eq_preset, set_audio_route, set_led_ring, manage_timer, tv_hdmi_cec, remote_control, music_control и manage_apps.";
+
+bool has(const DaemonConfig& c, const std::string& id) {
+    return std::find(c.security.migrations.begin(), c.security.migrations.end(), id) != c.security.migrations.end();
+}
+
+void touch(const std::string& p) { std::ofstream(p) << "1\n"; }
+} // namespace
+
+int main() {
+    audit_set_path("/dev/null");
+
+    // --- version_lt ---
+    assert(version_lt("1.6.5", "1.6.47"));
+    assert(!version_lt("1.6.47", "1.6.5"));
+    assert(version_lt("1.6.47", "1.10.0"));
+    assert(!version_lt("1.10.0", "1.6.47"));
+    assert(!version_lt("1.6.47", "1.6.47"));
+    assert(version_lt("1.6", "1.6.1"));      // missing part = 0
+    assert(!version_lt("1.6.0", "1.6"));
+    assert(version_lt("", "0.0.1"));
+    assert(!version_lt("garbage", "0"));     // non-numeric part = 0
+    assert(version_lt("0.9", "1"));
+
+    // --- is_upgrade ---
+    assert(!is_upgrade(false, "", "1.6.47"));          // fresh install never an upgrade
+    assert(is_upgrade(true, "", "1.6.47"));            // legacy: no lastRunVersion
+    assert(is_upgrade(true, "1.6.5", "1.6.47"));
+    assert(!is_upgrade(true, "1.6.47", "1.6.47"));     // plain restart
+    assert(!is_upgrade(true, "1.10.0", "1.6.47"));     // downgrade is not an upgrade
+
+    // --- detect_existing_install ---
+    const std::string dir = "/tmp/upgrade_detection_" + std::to_string(getpid());
+    assert(system(("mkdir -p " + dir).c_str()) == 0);
+    const std::string secrets = dir + "/secrets.json", marker = dir + "/.last_booted_fw_ver";
+    assert(!detect_existing_install(false, secrets, marker));   // fresh install
+    assert(detect_existing_install(true, secrets, marker));     // config loaded
+    touch(marker);
+    assert(detect_existing_install(false, secrets, marker));    // corrupt config + legacy marker = upgrade
+    unlink(marker.c_str());
+    touch(secrets);
+    assert(detect_existing_install(false, secrets, marker));    // secrets.json alone
+    unlink(secrets.c_str());
+
+    // Corrupt config.json: load() false, but marker present -> upgrade, migrations run.
+    {
+        const std::string cfgp = dir + "/config.json";
+        std::ofstream(cfgp) << "{ not json";
+        touch(marker);
+        DaemonConfig c;
+        c.path = cfgp;
+        const bool loaded = c.load();
+        assert(!loaded);
+        const bool existing = detect_existing_install(loaded, secrets, marker);
+        assert(existing);
+        assert(is_upgrade(existing, c.ui.last_run_version, "1.6.47"));
+        c.assistant.agent_mode = true;
+        auto applied = run_security_migrations(c, true);
+        assert(!applied.empty() && c.assistant.agent_mode == false);
+        unlink(cfgp.c_str());
+        unlink(marker.c_str());
+    }
+
+    // --- fresh install: nothing changed, all ids recorded ---
+    {
+        DaemonConfig c;
+        c.assistant.agent_mode = true; // would be reset on upgrade; a fresh install must not touch it
+        c.assistant.system_prompt = kOldDefaultPrompt;
+        auto applied = run_security_migrations(c, false);
+        assert(applied.empty());
+        assert(c.assistant.agent_mode == true);
+        assert(c.assistant.system_prompt == kOldDefaultPrompt);
+        for (const auto& id : security_migration_ids()) assert(has(c, id));
+        assert(has(c, "agent_mode_reset_v1") && has(c, "system_prompt_default_v1"));
+    }
+
+    // --- upgrade with agentMode=true ---
+    {
+        DaemonConfig c;
+        c.assistant.agent_mode = true;
+        auto applied = run_security_migrations(c, true);
+        assert(c.assistant.agent_mode == false);
+        assert(has(c, "agent_mode_reset_v1"));
+        assert(std::find(applied.begin(), applied.end(), "agent_mode_reset_v1") != applied.end());
+
+        // Re-start after a manual enable: value is preserved (idempotent).
+        c.assistant.agent_mode = true;
+        assert(run_security_migrations(c, true).empty());
+        assert(c.assistant.agent_mode == true);
+        assert(run_security_migrations(c, false).empty());
+        assert(c.assistant.agent_mode == true);
+        const size_t n = c.security.migrations.size();
+        run_security_migrations(c, true);
+        assert(c.security.migrations.size() == n); // no duplicate ids
+    }
+
+    // --- system_prompt_default_v1 ---
+    const std::string new_default = DaemonConfig().assistant.system_prompt;
+    {   // old daemon default -> new default
+        DaemonConfig c;
+        c.assistant.system_prompt = kOldDefaultPrompt;
+        run_security_migrations(c, true);
+        assert(c.assistant.system_prompt == new_default);
+    }
+    {   // old launcher "universal" preset -> new preset text
+        DaemonConfig c;
+        c.assistant.system_prompt = kOldLauncherPrompt;
+        run_security_migrations(c, true);
+        assert(c.assistant.system_prompt == kNewLauncherPrompt);
+    }
+    {   // old default with surrounding whitespace is still recognized
+        DaemonConfig c;
+        c.assistant.system_prompt = "  " + kOldDefaultPrompt + "\n";
+        run_security_migrations(c, true);
+        assert(c.assistant.system_prompt == new_default);
+    }
+    {   // customized prompt (even one containing the old wording) is left alone
+        DaemonConfig c;
+        c.assistant.system_prompt = kOldDefaultPrompt + " Всегда отвечай стихами.";
+        const std::string custom = c.assistant.system_prompt;
+        run_security_migrations(c, true);
+        assert(c.assistant.system_prompt == custom);
+        DaemonConfig c2;
+        c2.assistant.system_prompt = "Ты — пират.";
+        run_security_migrations(c2, true);
+        assert(c2.assistant.system_prompt == "Ты — пират.");
+    }
+    {   // idempotent: once recorded, a later old-looking prompt (user pasted it back) is not rewritten
+        DaemonConfig c;
+        run_security_migrations(c, true);
+        c.assistant.system_prompt = kOldDefaultPrompt;
+        assert(run_security_migrations(c, true).empty());
+        assert(c.assistant.system_prompt == kOldDefaultPrompt);
+    }
+
+    assert(system(("rm -rf " + dir).c_str()) == 0);
+    return 0;
+}
