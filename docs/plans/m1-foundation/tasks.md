@@ -56,6 +56,7 @@
   - (AC-16 baseline, AC-19 инструмент; дельты проверок M0 — `plan.md` §9)
 
 ## T-3 — Ядро роутера, middleware, порты, предикаты (host-only)
+- status: done (R2)
 - after: T-2
 - files:
   - `daemon/src/api/router.{hpp,cpp}`, `daemon/src/api/route_context.hpp`

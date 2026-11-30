@@ -23,7 +23,7 @@ class GenRouteTableTest(unittest.TestCase):
     def test_entry_count_and_shape(self):
         self.assertEqual(97, len(self.entries()))
         for l in self.entries():
-            self.assertRegex(l, r'^\{"[A-Z]+", "/api/[^"]*", "(exact|prefix)", "[a-z0-9_]+", "[a-z:_]+", '
+            self.assertRegex(l, r'^\{"[A-Z]+", "/api/[^"]*", "(exact|prefix)", "[a-z0-9_]+", "[a-z:_,]+", '
                                 r'"[a-z:_]+", \d+ULL, (true|false)\},$')
 
     def test_values_come_from_policy(self):

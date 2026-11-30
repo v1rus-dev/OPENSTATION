@@ -185,7 +185,9 @@ BASELINE_YES = {  # (method, path) -> baseline column value
     ("GET", "/api/music/receivers"), ("GET", "/api/music/spotify/status"),
     ("GET", "/api/music/provider"),
 }
-SCOPE_RE = re.compile(r"^(read|control|config|admin|internal|spotter|predicate:[a-z_]+)$")
+# `a,b` = any-of (a token needs one of them), e.g. assistant/trigger: control,spotter.
+_SCOPE_NAME = r"(?:read|control|config|admin|internal|spotter)"
+SCOPE_RE = re.compile(r"^(%s(?:,%s)*|predicate:[a-z_]+)$" % (_SCOPE_NAME, _SCOPE_NAME))
 STEP_UP_RE = re.compile(r"^(no|yes|predicate:[a-z_]+)$")
 LOCAL_TOKEN_RE = re.compile(r"^(allowed|step-up|403|predicate:[a-z_]+)$")
 WEB_TOKEN_VALUES = ("allowed", "403-with-message")

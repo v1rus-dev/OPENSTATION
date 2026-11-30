@@ -69,6 +69,23 @@ if(ANDROID OR OPENSTATION_BUILD_TESTS)
         VERBATIM
     )
     add_custom_target(rc_local_block_gen ALL DEPENDS "${RC_LOCAL_BLOCK_INC}")
+
+    # Legacy route policy table (docs/api/legacy-route-policy.json + the route inventory at a78d326) compiled into
+    # the router; generated, never stored. Needs the repository history (the inventory is read via `git show`).
+    set(REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/..")
+    set(LEGACY_ROUTE_TABLE_INC "${CMAKE_CURRENT_BINARY_DIR}/generated/legacy_route_table.inc")
+    add_custom_command(
+        OUTPUT "${LEGACY_ROUTE_TABLE_INC}"
+        COMMAND ${Python3_EXECUTABLE} -m tools.api_baseline.gen_route_table --out "${LEGACY_ROUTE_TABLE_INC}"
+        WORKING_DIRECTORY "${REPO_ROOT}"
+        DEPENDS
+            "${REPO_ROOT}/docs/api/legacy-route-policy.json"
+            "${REPO_ROOT}/tools/api_baseline/gen_route_table.py"
+            "${REPO_ROOT}/tools/api_baseline/extract_routes.py"
+        COMMENT "Generating legacy_route_table.inc"
+        VERBATIM
+    )
+    add_custom_target(legacy_route_table_gen DEPENDS "${LEGACY_ROUTE_TABLE_INC}")
 endif()
 
 if(ANDROID)
@@ -278,6 +295,22 @@ if(OPENSTATION_BUILD_TESTS)
         add_dependencies(http_bind_test web_assets_gen)
         target_include_directories(http_bind_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_link_libraries(http_bind_test PRIVATE Threads::Threads)
+
+        # API core (router, middleware chain, predicates): no hw/*, no main.cpp.
+        set(OPENSTATION_API_SOURCES
+            src/api/router.cpp
+            src/api/scope_predicates.cpp
+            src/api/middleware/host_check.cpp
+            src/api/middleware/auth.cpp
+            src/api/middleware/scope.cpp
+        )
+        foreach(t router_dispatch_test three_step_dispatch_test default_deny_test scope_predicates_test host_check_test)
+            openstation_add_test(${t} tests/${t}.cpp ${OPENSTATION_API_SOURCES})
+            add_dependencies(${t} legacy_route_table_gen)
+            target_include_directories(${t} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        endforeach()
+        target_compile_definitions(router_dispatch_test PRIVATE
+            OPENSTATION_LEGACY_ROUTES_MD="${CMAKE_CURRENT_SOURCE_DIR}/../docs/api/legacy-routes.md")
 
         openstation_add_test(wyoming_handshake_test
             tests/wyoming_handshake_test.cpp

@@ -340,14 +340,14 @@
   "body_file": false
  },
  "post_assistant_trigger": {
-  "scope": "control",
+  "scope": "control,spotter",
   "step_up": "no",
   "local_token": "allowed",
   "web_token": "allowed",
   "local_admin": false,
   "body_limit": 2097152,
   "body_file": false,
-  "note": "also accepted from the spotter token (scope spotter, M3)"
+  "note": "any-of: control (native/web token) or spotter (spotter token, M3); R1-review: made machine-readable"
  },
  "post_assistant_stop": {
   "scope": "control",

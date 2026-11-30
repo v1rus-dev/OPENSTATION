@@ -176,6 +176,13 @@ class LegacyRoutesTableTest(unittest.TestCase):
         self.assertEqual(("admin", "yes", "allowed", True), (dns["scope"], dns["step_up"], dns["local_token"], dns["local_admin"]))
         self.assertEqual(("admin", "yes", "step-up", True), (adb["scope"], adb["step_up"], adb["local_token"], adb["local_admin"]))
 
+    def test_assistant_trigger_scope_is_any_of_control_spotter(self):
+        self.assertEqual("control,spotter", self.policy["post_assistant_trigger"]["scope"])
+        for ok in ("control,spotter", "read", "predicate:config_keys"):
+            self.assertTrue(er.SCOPE_RE.match(ok), ok)
+        for bad in ("control,", ",spotter", "control,bogus", "control spotter", "control|spotter", "predicate:a,read"):
+            self.assertFalse(er.SCOPE_RE.match(bad), bad)
+
     def test_rev_reads_git_not_working_tree(self):
         with tempfile.TemporaryDirectory() as d:
             subprocess.run(["git", "init", "-q", d], check=True)
