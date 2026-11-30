@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-feature
+        android:name="android.software.leanback"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.touchscreen"
+        android:required="false" />
+
+    <application
+        android:allowBackup="false"
+        android:banner="@drawable/banner_tv"
+        android:icon="@drawable/ic_launcher_open"
+        android:label="@string/app_name"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.OpenStationLauncher">
+
+        <activity
+            android:name=".MainActivity"
+            android:clearTaskOnLaunch="true"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:stateNotNeeded="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- Имена компонентов из daemon-contract сохраняются; экраны выбираются по алиасу в T-10. -->
+        <activity-alias
+            android:name=".YandexMusicActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
+        <activity-alias
+            android:name=".MarketActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
+        <activity-alias
+            android:name=".RemoteSetupActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity" />
+
+        <service
+            android:name=".StationAudioService"
+            android:exported="false" />
+    </application>
+</manifest>

@@ -63,7 +63,7 @@
   - AND **владелец утвердил** раздел L1 (дата и формулировка в `progress.md`); до этого T-11…T-17 не начинаются
 - check: ревью ux-expert и отметка владельца в `progress.md`
 
-## T-4 — Каркас `launcher-next/` и заморозка `launcher/` (AC-102 часть, AC-141)
+## T-4 — Каркас `launcher-next/` и заморозка `launcher/` (AC-102 часть, AC-141) [done]
 - after: T-0
 - files: `launcher-next/{settings.gradle.kts,build.gradle.kts,gradle.properties,gradlew,gradlew.bat}`, `launcher-next/gradle/{libs.versions.toml,wrapper/*}`, `launcher-next/app/build.gradle.kts`, `launcher-next/app/src/main/{AndroidManifest.xml,java/com/openstation/launcher/{MainActivity,StationAudioService}.kt,res/values/strings.xml}`, `launcher-next/.gitignore`, `tools/launcher_build/{ci_checks,check_isolation}.py` + тесты (new), `progress.md` (журнал заморозки)
 - acceptance:

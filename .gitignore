@@ -21,6 +21,7 @@ local.properties
 tools/*
 !tools/__init__.py
 !tools/api_baseline/
+!tools/launcher_build/
 !tools/openapi/
 tools/openapi/node_modules/
 platform-tools/

@@ -11,7 +11,7 @@
 - [ ] T-1 — Инструменты замеров и эмуляция демона
 - [ ] T-2 — Baseline старого лаунчера и контракт демона (AC-101) — Mi Box после IP (OD-4)
 - [ ] T-3 — Матрица паритета (AC-142)
-- [ ] T-4 — Каркас `launcher-next/`, заморозка `launcher/` (AC-102 часть, AC-141)
+- [x] T-4 — Каркас `launcher-next/`, заморозка `launcher/` (AC-102 часть, AC-141) (2026-11-30)
 - [ ] T-5 — Подпись, R8, `-Launcher legacy|next`, CI (AC-102, AC-141)
 - [ ] T-6 — Модули и границы (AC-103)
 - [ ] T-7 — `DaemonClient`, `StationStateSource`, разбор UDP (AC-104)
@@ -49,9 +49,9 @@
 
 ## Журнал заморозки `launcher/`
 
-Коммит заморозки: — (фиксирует T-4). Каждая последующая правка `launcher/`: хеш · причина (критичное исправление / задача платформенной вехи) · нужен ли перенос в `launcher-next/`.
+Коммит заморозки: `d82751706b` (HEAD до коммита T-4, 2026-11-30); проверка — `python3 tools/launcher_build/check_isolation.py --freeze d82751706b`. Каждая последующая правка `launcher/`: хеш · причина (критичное исправление / задача платформенной вехи) · нужен ли перенос в `launcher-next/`.
 
 ## Learnings
 
 - T-0 (2026-11-30): выбрана связка A — AGP 9.5.1, Gradle 9.9.1, KGP/compose-плагин 2.4.21 (явно; `buildEnvironment`: `2.2.10 -> 2.4.21`), `compileSdk { version = release(37) { minorApiLevel = 1 } }`. Все 5 критериев выполнены: сборка + unit + lintDebug зелёные на JDK 21/target 17, предупреждений Gradle/KGP/AGP нет (`--warning-mode all`), флаг подавления compileSdk 37.1 не нужен, чистая сборка 18 с (B — 24 с), release APK 713 268 Б (debug 10,3 МБ), release с R8 в временном AVD API 28 (порт 5584; `os28` не трогали): test tag найден, `FATAL`/`VerifyError` нет, `Log.d` вырезан. Для T-4/T-5: `-dontwarn androidx.window.extensions.**`/`sidecar.**` (R8 AGP 9), `lint disable ExpiredTargetSdkVersion` (targetSdk 28), ТВ-атрибуты манифеста (banner, touchscreen/leanback required=false). Подробности — `stack-spike.md`.
-
+- T-4 (2026-11-30): каркас без Compose (OD-2): `MainActivity` — платформенная `Activity`, а не `ComponentActivity` (androidx.activity не одобрен отдельно; в T-10 вместе с `activity-compose`). KGP 2.4.21 закреплён через `alias(libs.plugins.kotlin.android) apply false` в корневом `build.gradle.kts` (`buildEnvironment`: `2.2.10 -> 2.4.21`); compose-плагин объявлен в каталоге, не применён. Алиасы объявлены `exported=true` (AC-143). Release без R8 и неподписан до T-5. В `.gitignore` добавлено `!tools/launcher_build/` (`tools/*` игнорировался). Проверено в временном AVD API 28 (порт 5584, удалён): установка, `MainActivity` и `MarketActivity` стартуют, FATAL 0, versionCode 100.

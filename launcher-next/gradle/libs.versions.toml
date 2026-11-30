@@ -1,0 +1,16 @@
+# Единственное место версий launcher-next (AC-102). Пины — из docs/plans/launcher-l0-l1/stack-spike.md.
+[versions]
+agp = "9.5.1"
+kotlin = "2.4.21"
+junit = "4.13.2"
+
+[libraries]
+junit = { module = "junit:junit", version.ref = "junit" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+# KGP задаётся явно: без этого AGP 9.x по POM тянет 2.2.10 (stack-spike.md, находка 4).
+# Встроенный Kotlin AGP 9 плагин не применяет; объявление нужно только ради версии в classpath.
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+# Compose-компилятор объявлен, но не применяется до T-10 (OD-2: Compose не раньше 2026-12-03).
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
