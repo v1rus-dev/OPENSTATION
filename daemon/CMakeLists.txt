@@ -69,6 +69,7 @@ if(ANDROID)
         src/assistant/offline_asr.cpp
         src/assistant/timer_manager.cpp
         src/assistant/assistant_manager.cpp
+        src/assistant/tool_declarations.cpp
         src/wyoming/wyoming_server.cpp
         src/net/adb_manager.cpp
         src/net/mdns_responder.cpp
