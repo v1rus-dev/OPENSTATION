@@ -12,10 +12,15 @@ else()
 endif()
 option(OPENSTATION_BUILD_TESTS "Build daemon unit tests and register with CTest" ${_default_build_tests})
 option(OPENSTATION_ENABLE_SANITIZERS "Enable ASan + UBSan on unit tests" OFF)
+option(OPENSTATION_ENABLE_TSAN "Enable ThreadSanitizer on unit tests (mutually exclusive with OPENSTATION_ENABLE_SANITIZERS)" OFF)
 option(OPENSTATION_SIM "Emulator build: sim_mode file suppresses misc popup; refuses to run off qemu" OFF)
 option(OPENSTATION_DEV_AGENT_SHELL "Developer build: expose the LLM root-shell tool" OFF)
 option(OPENSTATION_ALLOW_ANON_LOOPBACK "Developer build: allow anonymous loopback API access" OFF)
 set(OPENSTATION_SAS_DIGITS 6 CACHE STRING "Number of pairing SAS digits")
+
+if(OPENSTATION_ENABLE_TSAN AND OPENSTATION_ENABLE_SANITIZERS)
+    message(FATAL_ERROR "OPENSTATION_ENABLE_TSAN and OPENSTATION_ENABLE_SANITIZERS (ASan) are mutually exclusive")
+endif()
 
 # Flags reach the sources as 0/1 macros read by src/build_flags.hpp.
 set(OPENSTATION_FLAG_DEFS "")
@@ -123,6 +128,10 @@ if(ANDROID)
         src/plugins/plugin_manager.cpp
         src/plugins/dsp_plugin.cpp
         src/web/http_ws_server.cpp
+        src/web/plain_conn.cpp
+        src/web/ws_queue.cpp
+        src/web/ws_bus_adapter.cpp
+        src/core/event_bus.cpp
         src/api/router.cpp
         src/api/scope_predicates.cpp
         src/api/v1/errors.cpp
@@ -212,6 +221,10 @@ if(OPENSTATION_BUILD_TESTS)
         if(OPENSTATION_ENABLE_SANITIZERS)
             target_compile_options(${name} PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g)
             target_link_options(${name} PRIVATE -fsanitize=address,undefined)
+        endif()
+        if(OPENSTATION_ENABLE_TSAN)
+            target_compile_options(${name} PRIVATE -fsanitize=thread -fno-omit-frame-pointer -O1 -g)
+            target_link_options(${name} PRIVATE -fsanitize=thread)
         endif()
         target_compile_definitions(${name} PRIVATE ${OPENSTATION_FLAG_DEFS})
         add_test(NAME ${name} COMMAND ${name})
@@ -306,9 +319,12 @@ if(OPENSTATION_BUILD_TESTS)
         find_package(Threads REQUIRED)
         target_link_libraries(timer_manager_test PRIVATE Threads::Threads)
 
+        set(OPENSTATION_WS_SOURCES
+            src/web/http_ws_server.cpp src/web/plain_conn.cpp src/web/ws_queue.cpp src/web/ws_bus_adapter.cpp
+            src/core/event_bus.cpp)
         openstation_add_test(http_bind_test
             tests/http_bind_test.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             src/api/middleware/host_check.cpp
             src/api/v1/errors.cpp
         )
@@ -346,7 +362,7 @@ if(OPENSTATION_BUILD_TESTS)
         # scripts/check_release_binary.py forbids its marker in release binaries).
         openstation_add_test(http_server_router_it
             tests/http_server_router_it.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             ${OPENSTATION_API_SOURCES}
         )
         add_dependencies(http_server_router_it web_assets_gen legacy_route_table_gen)
@@ -356,13 +372,40 @@ if(OPENSTATION_BUILD_TESTS)
 
         openstation_add_test(legacy_chain_it
             tests/legacy_chain_it.cpp
-            src/web/http_ws_server.cpp
+            ${OPENSTATION_WS_SOURCES}
             ${OPENSTATION_API_SOURCES}
         )
         add_dependencies(legacy_chain_it web_assets_gen legacy_route_table_gen)
         target_include_directories(legacy_chain_it PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
         target_compile_definitions(legacy_chain_it PRIVATE OPENSTATION_TEST_COUNTERS=1)
         target_link_libraries(legacy_chain_it PRIVATE Threads::Threads mbedcrypto)
+
+        # EventBus (T-11). event_bus_flood_test interposes malloc/pthread_mutex_lock: no sanitizers on it.
+        openstation_add_test(mpsc_ring_test tests/mpsc_ring_test.cpp)
+        openstation_add_test(event_bus_test tests/event_bus_test.cpp src/core/event_bus.cpp)
+        target_link_libraries(mpsc_ring_test PRIVATE Threads::Threads)
+        target_link_libraries(event_bus_test PRIVATE Threads::Threads)
+        if(NOT OPENSTATION_ENABLE_SANITIZERS AND NOT OPENSTATION_ENABLE_TSAN)
+            add_executable(event_bus_flood_test tests/event_bus_flood_test.cpp src/core/event_bus.cpp)
+            target_include_directories(event_bus_flood_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+            target_compile_options(event_bus_flood_test PRIVATE -UNDEBUG -O2 -Wall -Wextra)
+            target_link_libraries(event_bus_flood_test PRIVATE Threads::Threads dl)
+            add_test(NAME event_bus_flood_test COMMAND event_bus_flood_test)
+        endif()
+
+        openstation_add_test(ws_queue_test tests/ws_queue_test.cpp src/web/ws_queue.cpp src/core/event_bus.cpp)
+        target_link_libraries(ws_queue_test PRIVATE Threads::Threads)
+        foreach(t ws_legacy_adapter_it ws_stalled_client_it)
+            openstation_add_test(${t} tests/${t}.cpp ${OPENSTATION_WS_SOURCES} ${OPENSTATION_API_SOURCES})
+            add_dependencies(${t} web_assets_gen legacy_route_table_gen)
+            target_include_directories(${t} PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
+            target_link_libraries(${t} PRIVATE Threads::Threads mbedcrypto)
+        endforeach()
+        target_compile_definitions(ws_legacy_adapter_it PRIVATE
+            OPENSTATION_WS_BASELINE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/contract/ws-baseline")
+        if(OPENSTATION_ENABLE_TSAN)  # TSan run = correctness only (20 s, no p99 thresholds); timing is measured without it
+            target_compile_definitions(ws_stalled_client_it PRIVATE OPENSTATION_STALLED_IT_CORRECTNESS=1)
+        endif()
 
         openstation_add_test(wyoming_handshake_test
             tests/wyoming_handshake_test.cpp

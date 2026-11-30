@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "api/route_context.hpp"
+#include "web/ws_bus_adapter.hpp"
 
 namespace openstation {
 
@@ -81,9 +82,12 @@ public:
     bool start(int port, IRequestRouter* router, WsCmdHandler ws_cb);
     void stop();
 
-    void broadcast_ws_text(const std::string& text);
-    void broadcast_ws_audio(const int16_t* pcm, size_t samples);
-    size_t ws_client_count() const;
+    // Temporary wrappers over the legacy adapter; main.cpp still publishes through them until T-12b moves it to the bus.
+    void broadcast_ws_text(const std::string& text) { ws_adapter_.broadcast_text(text); }
+    void broadcast_ws_audio(const int16_t* pcm, size_t samples) { ws_adapter_.broadcast_pcm(pcm, samples); }
+    size_t ws_client_count() const { return ws_adapter_.client_count(); }
+    // Bus feeding the legacy /ws adapter; call before start(). Null = wrappers only.
+    void set_event_bus(core::EventBus* bus) { ws_adapter_.set_bus(bus); }
 
     // Actual bound endpoint of the listening socket (getsockname). port() resolves port 0 requests.
     int port() const { return port_; }
@@ -100,13 +104,6 @@ public:
     std::string listen_address() const;
 
 private:
-    struct WsClient {
-        int fd = -1;
-        bool want_audio = false;
-        std::atomic<bool> dead{false};
-        std::mutex send_mu;
-    };
-
     struct ConnSlot {
         int fd = -1;
         std::atomic<bool> finished{false};
@@ -115,9 +112,6 @@ private:
 
     void accept_loop();
     void handle_connection(std::shared_ptr<ConnSlot> slot);
-    void remove_ws_client(int cfd);
-    bool send_ws_frame(int fd, uint8_t opcode, const uint8_t* data, size_t len);
-    void broadcast_ws_frame(uint8_t opcode, const uint8_t* data, size_t len, bool audio_only);
 
     int port_ = 8080;
     // atomic: stop() closes it while accept_loop() (another thread) reads it (found by TSan, http_server_router_it)
@@ -132,9 +126,7 @@ private:
     std::mutex conn_mu_;
     std::vector<std::shared_ptr<ConnSlot>> conns_;
 
-    std::mutex ws_mu_;
-    std::vector<std::shared_ptr<WsClient>> ws_clients_;
-    std::atomic<size_t> ws_client_count_{0};
+    WsBusAdapter ws_adapter_;
 };
 
 } // namespace openstation
