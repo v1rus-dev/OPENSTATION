@@ -342,6 +342,16 @@ Spotify Connect доступен на Станции Макс (arm64). AirPlay 2
 
 4. Release-проверка бинаря: `build_firmware.ps1` и `build_service_images.ps1` запускают `scripts/check_release_binary.py` по `openstationd` и прерывают сборку, если маркер `OPENSTATION_BUILD_FLAGS` не `SIM:0;SHELL:0;ANON:0`, найдена запрещённая строка (`shell_exec`, `adb_exec`, `root-доступ`, тестовый корень `openstation-test-vendor`) или проверку нельзя выполнить (нет Python 3). Те же команды CI гоняет на ubuntu для NDK-бинаря; сами PowerShell-скрипты выполняются только локально.
 
+5. Dev-сборка для эмулятора (AVD `os28`) и проверки M1. Эмуляторная сборка x86_64 собирается с `-DOPENSTATION_SIM=ON` и **обязательно** `-DOPENSTATION_ALLOW_ANON_LOOPBACK=ON` (`ANON=ON`): без него лаунчер и веб-пульт получают `401` на `/api/*` (токены — только с M3). Release-сборка (arm64, `ANON=OFF`) этот флаг не получает, `check_release_binary.py` проверяет `ANON:0`:
+   ```bash
+   cmake -S daemon -B build-x86 -G Ninja -DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake \
+     -DANDROID_ABI=x86_64 -DANDROID_PLATFORM=android-28 -DANDROID_STL=c++_static -DCMAKE_BUILD_TYPE=Release \
+     -DOPENSTATION_SIM=ON -DOPENSTATION_ALLOW_ANON_LOOPBACK=ON && cmake --build build-x86 --target openstationd
+   tools/api_baseline/m0_e2e.sh --daemon build-x86/openstationd --expect-anon 1 --skip-perf
+   tools/api_baseline/m1_e2e.sh --daemon build-x86/openstationd
+   ```
+   Рецепты эмулятора, replay, perf и HW-чек-лист M1 — `docs/plans/m1-foundation/progress.md`. Host-тесты: `-DOPENSTATION_BUILD_TESTS=ON` (+ `-DOPENSTATION_ENABLE_SANITIZERS=ON` для ASan/UBSan либо `-DOPENSTATION_ENABLE_TSAN=ON` для TSan; взаимоисключающие).
+
 </details>
 
 ---

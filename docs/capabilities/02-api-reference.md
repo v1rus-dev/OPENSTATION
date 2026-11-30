@@ -1,7 +1,7 @@
 # 02. Справочник API демона `openstationd` (v1.6.47)
 
-Источник: `daemon/src/main.cpp` (константа версии `main.cpp:67`), `daemon/src/web/http_ws_server.cpp`, подсистемы в `daemon/src/net|assistant|hw|plugins|ota|wyoming`.
-Все пути к файлам ниже даны относительно `daemon/src/`. Ссылки вида `main.cpp:4395` — строка, где начинается обработчик.
+Источник: `daemon/src/main.cpp` (константа версии), `daemon/src/api/` (роутер и обработчики), `daemon/src/web/http_ws_server.cpp`, подсистемы в `daemon/src/net|assistant|hw|plugins|ota|wyoming`.
+Все пути к файлам ниже даны относительно `daemon/src/`. Ссылки вида `main.cpp:4395` — строка начала обработчика **в `main.cpp` до M1 (коммит `a78d326`)**: с M1 обработчики вынесены в `api/legacy/<домен>_routes.cpp` (см. обновление M1), номера строк в `main.cpp` для них больше не действуют; актуальное соответствие «маршрут → `route_id` → scope» даёт `openstationd --list-routes`.
 
 > **Обновление M0 (2026-11-30, firmware 1.6.48).** Текст ниже описывает код 1.6.47; следующие факты его перекрывают:
 > - Порт `webPort` (8080) слушает **только `127.0.0.1`**; из LAN API и веб-интерфейс недоступны. Запрос с `Host`, отличным от loopback, получает `403 {"error":"host_forbidden"}`, с чужим `Origin` (или `Sec-Fetch-Site: cross-site`) — `403 {"error":"origin_forbidden"}`. Веб-интерфейс (`web_assets`) — только локальный.
@@ -12,6 +12,18 @@
 > - `/api/status.upgradeNotice`: `{pending, wyomingDisabledByMigration}` — `pending=true` после обновления, пока пользователь не подтвердит уведомление (`POST /api/config {"ui":{"securityNoticeShown":true}}`); `wyomingDisabledByMigration=true`, если миграция выключила включённый Wyoming и он всё ещё выключен.
 > - Также в `/api/status`: `security.adbTcpResidual` / `security.rebootHint` (итог миграции `rc_local`), `config.security`, `config.ui`.
 > - До M3 любое приложение на станции может вызывать API на `127.0.0.1:8080` с root-последствиями (включая `POST /api/system/wifi_adb`); M0 закрывает только LAN-поверхность.
+
+> **Обновление M1 (2026-11-30, фундамент демона).** Перекрывает описания ниже там, где они расходятся:
+> - **Роутер вместо одной лямбды.** Все `/api/*` маршруты (97 legacy-строк) описаны таблицей политики (`legacy_route_table.inc`, генерируется `tools/api_baseline/gen_route_table.py` из политики `legacy-route-policy.json` и маршрутов `main.cpp` на `a78d326`) и привязаны к обработчикам по `route_id`: `status_config`, `setup_system`, `ota_apps_plugins`, `device_misc`, `music_audio`, `assistant`, `input_bt` — файлы `api/legacy/<домен>_routes.cpp`. В `main.cpp` веток `req.path ==` нет. Диспетчеризация трёхшаговая: после заголовков (маршрут, лимит тела, `host_check`, `auth`, грубый scope), после тела (тонкий scope, step-up), обработчик. `openstationd --list-routes` печатает `<METHOD> <path> <route_id> <scope>` без старта демона.
+> - **Цепочка legacy.** В release-сборке (`ANON=OFF`) любой `/api/*` без `Authorization` получает `401` до чтения тела; токены появятся в M2b/M3 (до них release-вариант для пользователей не предназначен). В dev-сборке (`-DOPENSTATION_ALLOW_ANON_LOOPBACK=ON`, флаг `security.legacyLoopbackAuth`) loopback-клиент получает контекст `anonymous_local`: он проходит scope и **step-up** (иначе dev-сборка не вызвала бы ни один step-up-маршрут). `/ws` и статика в обеих сборках доступны без токена.
+> - **Метод вне таблицы** (`PUT /api/timers`, `DELETE /api/timers`, не-GET/POST `/api/music/provider`) — «нет маршрута» → `404 {"error":"unknown endpoint"}` (раньше отвечал обработчик).
+> - **Лимит тела**: `413 {"error":"body_too_large"}` (вместо `file too large (max N MB)`). Неизвестный путь с телом > 2 МБ — `404`, а не `413`. `Transfer-Encoding: chunked` по-прежнему `501`, в том числе на `/api/v1/*` (в legacy-форме `{"error":..}`).
+> - **`GET /api/v1/info`** (без аутентификации, и на loopback): `{"ok":true,"data":{"id","name","model":"yandexstation_2","fw","apiVersion":1,"tls","pairing":{"windowOpen","clients","maxClients"},"provisioning":{"bleAvailable"},"ota":{"repoTrusted"},"spkiSha256"}}`. `id` — первые 8 hex SHA-256(`ro.serialno`); при пустом/`unknown` serial — SHA-256 от 16 случайных байт, сохранённых в `station_id`. До M2a `tls:"initializing"`, `spkiSha256:""`.
+> - **Ошибки `/api/v1/*`**: `{"ok":false,"error":{"code","message",...}}`, коды и HTTP-статусы — таблица §Error codes спецификации и `docs/api/openapi-v1.yaml`; неизвестный `/api/v1/*` — `404 not_found` (после `auth`: без `Authorization` — `401`). Legacy-форма ошибок `/api/*` не менялась.
+> - **Шина событий.** Издатели (telemetry, ota, log, weather, таймеры/будильники, ассистент) публикуют в `EventBus`; legacy `/ws` получает прежние JSON через адаптер `web/ws_bus_adapter.cpp`. Отличия: строка `log` режется до 252 байт по границе UTF-8 и приходит без `level`; при переполнении очереди клиента (`ResyncNeeded`) legacy `/ws` получает снимок последнего `telemetry`; один медленный клиент отключается, остальные и демон не блокируются. PCM (`broadcast_ws_audio`) идёт мимо шины.
+> - **`/api/status`**: `bus = {dropped, droppedLog}` (потеряно событий / из них строк лога), `audio.xruns = {capture, playback}` (целые; `playback` — `null`, если нет ни ALSA-воспроизведения, ни символа `AAudioStream_getXRunCount`).
+> - **Потоки**: `os-audio-cap`, `os-audio-play` (nice −16), `os-bus`, `os-http` (nice 0); отказ `setpriority` — `WARN` в логе, не фатален; `SCHED_FIFO/RR` не используются.
+> - `POST /api/bootanim/upload` читается в память (≤ 24 МБ), не во временный файл.
 
 Маркировка достоверности: **[код]** — прочитано в коде; **[?]** — не удалось подтвердить до конца / выведено косвенно.
 
@@ -24,13 +36,13 @@
 | Протокол | HTTP/1.1, **каждое соединение закрывается после ответа** (`Connection: close`) `http_ws_server.cpp:~497`. Keep-alive нет. |
 | Порт | `webPort` из конфига, по умолчанию **8080**, слушает `127.0.0.1` с M0 (было `0.0.0.0`; `http_ws_server.cpp:129-160`). Смена порта применяется только после рестарта демона [код]. |
 | Лимит соединений | не более **64** одновременных (`http_ws_server.cpp:~220`, `conns_.size() >= 64`). |
-| Аутентификация | **Нет.** С M0 порт доступен только локально (см. обновление M0), но любой локальный процесс может вызвать любой эндпоинт. |
+| Аутентификация | Release-сборка: `/api/*` без `Authorization` → `401` (токены — M2b/M3). Dev-сборка (`ANON=ON`): loopback-клиент проходит как `anonymous_local`, и любой локальный процесс может вызвать любой эндпоинт (см. обновление M1). |
 | CORS | **Нет заголовков CORS.** `OPTIONS` отвечает `204` без `Access-Control-*` (`http_ws_server.cpp:727`). Браузерное приложение с другого origin не сможет вызывать API; нативный мобильный клиент — сможет. |
-| Размер тела | по умолчанию **2 МБ**; `POST /api/apps/install` — **160 МБ** (стримится во временный файл); `POST /api/bootanim/upload` — **24 МБ**. Превышение → `413 {"error":"file too large (max N MB)"}` (`http_ws_server.cpp:638-650`). |
+| Размер тела | по умолчанию **2 МБ**; `POST /api/apps/install` — **160 МБ** (стримится во временный файл); `POST /api/bootanim/upload` — **24 МБ**. Превышение → `413 {"error":"body_too_large"}` (с M1; ранее `file too large (max N MB)`). |
 | Chunked | `Transfer-Encoding: chunked` не поддерживается → `501 {"error":"chunked transfer-encoding not supported"}`. Нужен `Content-Length`. |
 | Таймаут чтения тела | 15 с (тело ≤256 КБ) / 120 с (больше) → `408`. |
 | Статика | Всё, что не `/api/*` и не `/ws`, отдаётся из встроенных `web_assets` (веб-пульт) — `http_ws_server.cpp:732`. Не документируется здесь. |
-| Неизвестный `/api/*` | `404 {"error":"unknown endpoint"}` (`main.cpp:5668`). Метод не проверяется для большинства маршрутов, кроме указанных: неверный метод обычно даёт тот же 404. |
+| Неизвестный `/api/*` | `404 {"error":"unknown endpoint"}` (роутер, после `auth`). Метод вне таблицы маршрутов — тот же 404. |
 | Content-Type ответов JSON | `application/json; charset=utf-8`, `Cache-Control: no-store`. |
 | CSRF-защита (частичная) | Эндпоинты **плагинов** (`POST /api/plugins/*`), **Spotify** (`POST /api/music/spotify/*`, `POST /api/music/provider`), и `install` для **receivers** требуют `Content-Type: application/json` **и** (`Origin` пуст **или** равен `http(s)://<Host>`), иначе `403` (`main.cpp:4232-4240`, `net/spotify_music.cpp:100`, `net/media_receivers.cpp:~180`). Нативный клиент без заголовка `Origin` проходит. Остальные POST этой защиты не имеют. |
 

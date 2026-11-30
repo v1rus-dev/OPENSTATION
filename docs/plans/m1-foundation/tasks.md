@@ -2,6 +2,8 @@
 
 > Plan: ./plan.md · Spec AC referenced inline as AC-N (`docs/specs/2026-11-30-platform-foundation-secure-api.md`)
 >
+> Статус: T-1…T-15 выполнены (`progress.md`), веха закрыта в эмуляторе; HW-M1 открыт.
+>
 > Порядок строго последовательный: T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 → T-10 → T-11 → T-12a → T-12b → T-13 → T-14 → T-15. Запуски агента R1…R8 — `plan.md` §Execution order.
 >
 > **Общий «зелёный» критерий каждой задачи (DoD-ветки):**
