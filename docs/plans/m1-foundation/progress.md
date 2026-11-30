@@ -6,7 +6,7 @@
 
 Порядок (строго последовательный, один агент за раз): T-1 → T-2 → T-3 → T-4 → T-5 → T-6 → T-7 → T-8a → T-8b → T-9 → T-10 → T-11 → T-12a → T-12b → T-13 → T-14 → T-15. Запуски: R1 (T-1, T-2) · R1-review (security-expert, политика) · R2 (T-3, T-4) · R3 (T-5…T-7) · R4 (T-8a, T-8b) · R5 (T-9, T-10) · R6 (T-11, T-12a) · R7 (T-12b, T-13) · R8 (T-14, T-15).
 
-- [ ] T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
+- [x] T-1 — Политика маршрутов, экстрактор по `a78d326`, генератор C++-таблицы
 - [ ] R1-review — ревью `legacy-route-policy.json` (security-expert)
 - [ ] T-2 — Baseline legacy WS, perf HEAD M0, инструменты проверки M1
 - [ ] T-3 — Ядро роутера, middleware, порты, предикаты (host-only)
@@ -54,3 +54,4 @@
 
 ## Learnings
 <!-- Одна строка на завершённую задачу: неожиданности, решения, принятые в ходе реализации. -->
+- T-1: `extract_routes.py` читает и маршруты, и callers через `git show`/`ls-tree` по `a78d326` (иначе таблица плывёт: после M0 лаунчер уже вызывает `wifi_adb`, а в таблице `web`); `local_token` расширен значением `predicate:<имя>` (config, ota/check — смешанное поведение по ключам/полям); спорные места политики — в поле `note` записи (misc/status read vs local_admin, system/dns, wifi_adb, spotify callback, trigger/spotter) — вынесены на R1-review.

@@ -1,0 +1,917 @@
+{
+ "get_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_capabilities": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "any_music_spotify_prefix": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_music_receivers": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_receivers": {
+  "scope": "admin",
+  "step_up": "predicate:receivers_install",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Музыка",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "action=install -> step-up (predicate receivers_install)"
+ },
+ "post_config": {
+  "scope": "predicate:config_keys",
+  "step_up": "predicate:config_keys",
+  "local_token": "predicate:config_keys",
+  "web_token": "allowed",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "web token: allowed here, admin keys are refused by the predicate (403) since the web token has no admin scope; admin keys -> admin+step-up, others -> config (predicate config_keys); native token: allowlist keys allowed, excluded keys step-up, other admin keys 403"
+ },
+ "post_led_calibrate": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bluetooth_toggle": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bluetooth_discoverable": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bluetooth_disable": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bluetooth_adapter_state": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bluetooth_device_event": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_leds_recover": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_system_startup_show": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_bluetooth_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_misc_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "GET: read per spec rule 'all GETs except logs, audio/wav'; spec AC-31a also lists misc/status under local_admin (conflict, resolved as read)"
+ },
+ "post_misc_dismiss": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система → Ремонт",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_misc_flash": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система → Ремонт",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_plugins": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_prefix": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_install": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_toggle": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_uninstall": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_settings": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_action": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_plugins_run": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Плагины",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_weather": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_location_detect": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_eq": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_route": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_reload_eq": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_test_tone": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_capture_toggle": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_spectrum": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_audio_wav": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_wyoming_trigger": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_assistant_trigger": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "also accepted from the spotter token (scope spotter, M3)"
+ },
+ "post_assistant_stop": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_assistant_text": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_assistant_update_announcement": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_assistant_test": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_assistant_agent_mode": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "step-up",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Ассистент",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_leds_task_icon": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_setup_complete": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_setup_dismiss_ota_wizard": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_setup_reset": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "step-up",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_system_dns_latency": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_system_dns": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "launcher calls it (callers) but AC-31a local_admin list omits it: native token gets 403 until M2a decides"
+ },
+ "get_system_wifi_adb": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_system_wifi_adb": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "launcher at HEAD (after a78d326) also calls it to switch ADB TCP off; native token gets 403 per AC-31a until M2a decides"
+ },
+ "post_system_restart_daemon": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_system_reboot": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Система",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_ota_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_ota_check": {
+  "scope": "admin",
+  "step_up": "predicate:ota_check_repo",
+  "local_token": "predicate:ota_check_repo",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Обновление",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "plain check is admin without step-up (exception to inversion); repo/branch in body -> step-up (predicate ota_check_repo)"
+ },
+ "post_ota_install": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Обновление",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_bootanim_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bootanim_upload": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Анимация загрузки",
+  "local_admin": false,
+  "body_limit": 25165824,
+  "body_file": false
+ },
+ "post_bootanim_restore": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Анимация загрузки",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bootanim_install_ota": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Анимация загрузки",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_bootanim_preview": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Анимация загрузки",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "admin POST per spec; step-up by inversion, candidate for explicit exception"
+ },
+ "post_audio_volume": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_audio_volume_state": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_screen_text": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_state": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_command": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_key": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_mouse": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_find": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_pair": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_forget": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_text": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_remote_cec": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_apps_install": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Приложения",
+  "local_admin": false,
+  "body_limit": 167772160,
+  "body_file": true
+ },
+ "post_apps_install_path": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Приложения",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_apps_uninstall": {
+  "scope": "admin",
+  "step_up": "yes",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "Настройки → Приложения",
+  "local_admin": true,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_timers": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_timers": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_timers_cancel": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_alarms": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_alarms": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_alarms_stop": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_alarms_snooze": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_ha_states": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_ha_service": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_apps_cache": {
+  "scope": "internal",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_apps": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_apps_launch": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_logs": {
+  "scope": "admin",
+  "step_up": "no",
+  "local_token": "403",
+  "web_token": "403-with-message",
+  "web_message": "",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_music_spotify_status": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "get_music_spotify_callback": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false,
+  "note": "browser OAuth redirect carries no Authorization header; mutating GET, scope control kept for default-deny, access model to be settled in M2a"
+ },
+ "get_music_provider": {
+  "scope": "read",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_provider": {
+  "scope": "config",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_spotify_login": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_spotify_finish": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_spotify_browse": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_spotify_command": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ },
+ "post_music_spotify_logout": {
+  "scope": "control",
+  "step_up": "no",
+  "local_token": "allowed",
+  "web_token": "allowed",
+  "local_admin": false,
+  "body_limit": 2097152,
+  "body_file": false
+ }
+}

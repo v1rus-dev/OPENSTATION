@@ -23,10 +23,13 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SOURCES = ["daemon/src/main.cpp", "daemon/src/net/spotify_music.cpp"]
+DEFAULT_REV = "a78d326"
+POLICY_PATH = "docs/api/legacy-route-policy.json"
 
 # main.cpp branches on req.method inside these blocks; one entry per accepted method.
 METHOD_OVERRIDES = {
@@ -89,11 +92,16 @@ def extract_text(text, file_label):
     return routes
 
 
-def extract(repo=REPO):
+def read_source(repo, rel, rev):
+    """Source text of `rel` at git revision `rev` (never the working tree: M1 moves the routes out of main.cpp)."""
+    return subprocess.run(["git", "-C", repo, "show", "%s:%s" % (rev, rel)], check=True,
+                          capture_output=True, text=True, encoding="utf-8").stdout
+
+
+def extract(repo=REPO, rev=DEFAULT_REV):
     out = []
     for rel in SOURCES:
-        with open(os.path.join(repo, rel), encoding="utf-8") as fh:
-            out.extend(extract_text(fh.read(), rel))
+        out.extend(extract_text(read_source(repo, rel, rev), rel))
     # The same (method, path) may appear in both files (music/provider); keep the first.
     uniq, keys = [], set()
     for r in out:
@@ -116,17 +124,25 @@ def route_id(r):
 TOKEN_RE = re.compile(r'/?api/[A-Za-z0-9_/]+')
 
 
-def _tokens(root, exts):
+def _git(repo, *args, data=None):
+    return subprocess.run(["git", "-C", repo] + list(args), check=True, capture_output=True, input=data).stdout
+
+
+def _tokens(repo, rev, root, exts):
+    """`/api/...` tokens in the files under `root` at git revision `rev`."""
+    names = [n for n in _git(repo, "ls-tree", "-r", "--name-only", rev, "--", root).decode("utf-8").splitlines()
+             if n.endswith(exts)]
     toks = set()
-    for d, _, files in os.walk(root):
-        for f in files:
-            if f.endswith(exts):
-                try:
-                    with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
-                        for t in TOKEN_RE.findall(fh.read()):
-                            toks.add("/" + t.lstrip("/").rstrip("/"))
-                except OSError:
-                    pass
+    if names:
+        blobs = _git(repo, "cat-file", "--batch", data="".join("%s:%s\n" % (rev, n) for n in names).encode("utf-8"))
+        pos = 0
+        while pos < len(blobs):  # `<oid> blob <size>\n<content>\n` per object
+            eol = blobs.index(b"\n", pos)
+            size = int(blobs[pos:eol].split()[2])
+            body = blobs[eol + 1:eol + 1 + size].decode("utf-8", errors="replace")
+            pos = eol + 1 + size + 1
+            for tok in TOKEN_RE.findall(body):
+                toks.add("/" + tok.lstrip("/").rstrip("/"))
     return toks
 
 
@@ -139,12 +155,11 @@ EXTERNAL_CALLERS = {
 }
 
 
-def callers(routes, repo=REPO):
-    launcher = _tokens(os.path.join(repo, "launcher"), (".kt", ".java", ".xml", ".json", ".sh"))
-    web = _tokens(os.path.join(repo, "daemon", "web_ui"), (".js", ".html"))
-    spot = set()
-    with open(os.path.join(repo, "daemon/web_ui/spotify.js"), encoding="utf-8") as fh:
-        spot = {"/api/music/spotify/" + n for n in SPOTIFY_HELPER_RE.findall(fh.read())}
+def callers(routes, repo=REPO, rev=DEFAULT_REV):
+    launcher = _tokens(repo, rev, "launcher", (".kt", ".java", ".xml", ".json", ".sh"))
+    web = _tokens(repo, rev, "daemon/web_ui", (".js", ".html"))
+    spotify_js = _git(repo, "show", "%s:daemon/web_ui/spotify.js" % rev).decode("utf-8")
+    spot = {"/api/music/spotify/" + n for n in SPOTIFY_HELPER_RE.findall(spotify_js)}
     web |= spot
     res = {}
     for r in routes:
@@ -170,13 +185,58 @@ BASELINE_YES = {  # (method, path) -> baseline column value
     ("GET", "/api/music/receivers"), ("GET", "/api/music/spotify/status"),
     ("GET", "/api/music/provider"),
 }
-M1 = "M1-plan"
+SCOPE_RE = re.compile(r"^(read|control|config|admin|internal|spotter|predicate:[a-z_]+)$")
+STEP_UP_RE = re.compile(r"^(no|yes|predicate:[a-z_]+)$")
+LOCAL_TOKEN_RE = re.compile(r"^(allowed|step-up|403|predicate:[a-z_]+)$")
+WEB_TOKEN_VALUES = ("allowed", "403-with-message")
+POLICY_FIELDS = ("scope", "step_up", "local_token", "web_token", "local_admin", "body_limit", "body_file")
+
+
+class PolicyError(ValueError):
+    pass
+
+
+def load_policy(repo=REPO):
+    with open(os.path.join(repo, POLICY_PATH), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def validate_policy(routes, policy):
+    """The policy must cover exactly the route table and every entry must be fully specified
+    (default-deny at the data level: a route without a scope is an error, not a fallback)."""
+    ids = {route_id(r) for r in routes}
+    problems = ["no policy entry for route_id %s" % i for i in sorted(ids - policy.keys())]
+    problems += ["policy entry %s has no route in the table" % i for i in sorted(policy.keys() - ids)]
+    for rid, e in sorted(policy.items()):
+        missing = [f for f in POLICY_FIELDS if f not in e]
+        if missing:
+            problems.append("%s: missing %s" % (rid, ", ".join(missing)))
+            continue
+        checks = [(SCOPE_RE.match(str(e["scope"])), "scope"), (STEP_UP_RE.match(str(e["step_up"])), "step_up"),
+                  (LOCAL_TOKEN_RE.match(str(e["local_token"])), "local_token"),
+                  (e["web_token"] in WEB_TOKEN_VALUES, "web_token"),
+                  (isinstance(e["local_admin"], bool), "local_admin"), (isinstance(e["body_file"], bool), "body_file"),
+                  (isinstance(e["body_limit"], int) and not isinstance(e["body_limit"], bool) and e["body_limit"] > 0,
+                   "body_limit")]
+        problems += ["%s: invalid %s" % (rid, name) for ok, name in checks if not ok]
+        if e["web_token"] == "403-with-message" and "web_message" not in e:
+            problems.append("%s: web_token 403-with-message needs web_message" % rid)
+    if problems:
+        raise PolicyError("legacy-route-policy.json: " + "; ".join(problems))
+
+
+def web_cell(e):
+    return "%s (%s)" % (e["web_token"], e["web_message"]) if e["web_token"] == "403-with-message" and e["web_message"] \
+        else e["web_token"]
+
+
 HEADER = ["method", "path", "kind", "route_id", "callers", "baseline", "scope", "step_up",
           "local token behavior", "web token behavior"]
 
 
-def render_markdown(routes, caller_map, baseline_overrides=None):  # baseline_overrides: route_id -> value
+def render_markdown(routes, caller_map, baseline_overrides=None, policy=None):  # baseline_overrides: route_id -> value
     baseline_overrides = baseline_overrides or {}
+    validate_policy(routes, policy)
     lines = [
         "# Legacy HTTP routes (a78d326)",
         "",
@@ -184,8 +244,8 @@ def render_markdown(routes, caller_map, baseline_overrides=None):  # baseline_ov
         "`daemon/src/main.cpp` and `daemon/src/net/spotify_music.cpp`; do not edit by hand "
         "(a route listed under `unstable` in `daemon/tests/contract/normalize.json` gets `no (unstable: <reason>)` in the baseline column).",
         "",
-        "`scope`, `step_up`, `local token behavior`, `web token behavior` are filled by the M1 plan "
-        "(prerequisite of M1, not M0). The WebSocket upgrade `/ws` and static web-UI file serving live in `daemon/src/web/http_ws_server.cpp`, are not `/api/` routes and are not listed.",
+        "`scope`, `step_up`, `local token behavior`, `web token behavior` come from "
+        "`docs/api/legacy-route-policy.json` (edited by hand; `403-with-message` carries the launcher settings path). The WebSocket upgrade `/ws` and static web-UI file serving live in `daemon/src/web/http_ws_server.cpp`, are not `/api/` routes and are not listed.",
         "",
         "| " + " | ".join(HEADER) + " |",
         "|" + "|".join("---" for _ in HEADER) + "|",
@@ -194,8 +254,9 @@ def render_markdown(routes, caller_map, baseline_overrides=None):  # baseline_ov
         key = (r["method"], r["path"])
         cs = caller_map.get(key, [])
         base = baseline_overrides.get(route_id(r)) or ("yes" if key in BASELINE_YES else "no")
+        e = policy[route_id(r)]
         row = [r["method"], "`%s`" % r["path"], r["kind"], "`%s`" % route_id(r),
-               ", ".join(cs) if cs else "none", base, M1, M1, M1, M1]
+               ", ".join(cs) if cs else "none", base, "`%s`" % e["scope"], e["step_up"], e["local_token"], web_cell(e)]
         lines.append("| " + " | ".join(row) + " |")
     lines.append("")
     lines.append("Unknown path: `GET /api/__unknown__` -> 404 `{\"error\":\"unknown endpoint\"}` "
@@ -218,10 +279,15 @@ def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--markdown", action="store_true")
     ap.add_argument("--repo", default=REPO)
+    ap.add_argument("--rev", default=DEFAULT_REV, help="git revision to read main.cpp/spotify_music.cpp from")
     a = ap.parse_args(argv)
-    routes = extract(a.repo)
+    routes = extract(a.repo, a.rev)
     if a.markdown:
-        sys.stdout.write(render_markdown(routes, callers(routes, a.repo), load_unstable(a.repo)))
+        try:
+            md = render_markdown(routes, callers(routes, a.repo, a.rev), load_unstable(a.repo), load_policy(a.repo))
+        except PolicyError as exc:
+            sys.exit(str(exc))
+        sys.stdout.write(md)
     else:
         json.dump(routes, sys.stdout, ensure_ascii=False, indent=1)
         sys.stdout.write("\n")

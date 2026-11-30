@@ -1,5 +1,8 @@
 import os
 import re
+import subprocess
+import sys
+import tempfile
 import unittest
 
 from tools.api_baseline import extract_routes as er
@@ -70,32 +73,116 @@ class ExtractTextTest(unittest.TestCase):
 
 
 class LegacyRoutesTableTest(unittest.TestCase):
-    """The committed docs/api/legacy-routes.md must match the extractor output."""
+    """The committed docs/api/legacy-routes.md must match the extractor output for a78d326."""
 
-    def setUp(self):
-        self.routes = er.extract()
+    @classmethod
+    def setUpClass(cls):
+        cls.routes = er.extract(er.REPO, "a78d326")
+        cls.policy = er.load_policy()
         with open(os.path.join(er.REPO, "docs/api/legacy-routes.md"), encoding="utf-8") as fh:
-            self.rows = [[c.strip() for c in l.strip().strip("|").split("|")]
-                         for l in fh if re.match(r"\| (GET|POST|ANY) ", l)]
+            cls.text = fh.read()
+        cls.rows = [[c.strip() for c in l.strip().strip("|").split("|")]
+                    for l in cls.text.splitlines() if re.match(r"\| (GET|POST|ANY) ", l)]
+
+    def test_markdown_byte_equal_to_extractor_output(self):
+        out = subprocess.run([sys.executable, "-m", "tools.api_baseline.extract_routes", "--rev", "a78d326",
+                              "--markdown"], cwd=er.REPO, check=True, capture_output=True).stdout
+        with open(os.path.join(er.REPO, "docs/api/legacy-routes.md"), "rb") as fh:
+            self.assertEqual(fh.read(), out)
 
     def test_route_sets_equal(self):
         self.assertEqual({(r["method"], r["path"]) for r in self.routes},
                          {(row[0], row[1].strip("`")) for row in self.rows})
         self.assertEqual(len(self.routes), len(self.rows))
 
-    def test_columns_filled(self):
+    def test_known_counts(self):
+        self.assertEqual(97, len(self.routes))
+        self.assertEqual(95, sum(1 for r in self.routes if r["kind"] == "exact"))
+        self.assertEqual(2, sum(1 for r in self.routes if r["kind"] == "prefix"))
+
+    def test_columns_filled_from_policy(self):
+        self.assertNotIn("M1-plan", self.text)
         for row in self.rows:
             self.assertEqual(10, len(row), row)
-            self.assertTrue(row[3] and row[4] and row[5], row)  # route_id, callers, baseline
+            self.assertTrue(all(row[3:]), row)
             self.assertTrue(row[5] == "yes" or row[5].startswith("no"), row)
-            self.assertEqual(["M1-plan"] * 4, row[6:], row)
+            e = self.policy[row[3].strip("`")]
+            self.assertEqual("`%s`" % e["scope"], row[6])
+            self.assertEqual(e["step_up"], row[7])
+            self.assertEqual(e["local_token"], row[8])
+            self.assertTrue(row[9].startswith(e["web_token"]), row)
 
     def test_route_ids_unique(self):
         ids = [row[3] for row in self.rows]
         self.assertEqual(len(ids), len(set(ids)))
 
-    def test_known_counts(self):
-        self.assertGreaterEqual(len(self.routes), 90)
+    def test_policy_covers_exactly_the_table(self):
+        self.assertEqual({er.route_id(r) for r in self.routes}, set(self.policy))
+        er.validate_policy(self.routes, self.policy)
+
+    def test_policy_missing_or_extra_entry_is_rejected(self):
+        missing = dict(self.policy)
+        missing.pop("get_status")
+        with self.assertRaisesRegex(er.PolicyError, "no policy entry for route_id get_status"):
+            er.validate_policy(self.routes, missing)
+        extra = dict(self.policy, bogus_route=self.policy["get_status"])
+        with self.assertRaisesRegex(er.PolicyError, "bogus_route"):
+            er.validate_policy(self.routes, extra)
+
+    def test_policy_incomplete_entry_is_rejected(self):
+        broken = {k: dict(v) for k, v in self.policy.items()}
+        del broken["get_status"]["scope"]
+        broken["post_config"]["step_up"] = "maybe"
+        with self.assertRaises(er.PolicyError) as cm:
+            er.validate_policy(self.routes, broken)
+        self.assertIn("get_status: missing scope", str(cm.exception))
+        self.assertIn("post_config: invalid step_up", str(cm.exception))
+
+    def test_every_mutating_admin_route_requires_step_up(self):
+        # Inversion of AC-29 at the data level: the only admin routes without step-up are GET /api/logs
+        # (explicit spec exception) and nothing else; predicate:* is accepted (ota_check_repo & co).
+        for r in self.routes:
+            e = self.policy[er.route_id(r)]
+            if e["scope"] == "admin" and e["step_up"] == "no":
+                self.assertEqual(("GET", "/api/logs"), (r["method"], r["path"]))
+
+    def test_body_limits(self):
+        for rid, e in self.policy.items():
+            if rid == "post_apps_install":
+                self.assertEqual((160 * 1024 * 1024, True), (e["body_limit"], e["body_file"]))
+            elif rid == "post_bootanim_upload":
+                self.assertEqual((24 * 1024 * 1024, False), (e["body_limit"], e["body_file"]))
+            else:
+                self.assertEqual((2097152, False), (e["body_limit"], e["body_file"]), rid)
+
+    def test_web_message_for_admin_routes_called_from_web(self):
+        cm = er.callers(self.routes, er.REPO, "a78d326")
+        for r in self.routes:
+            e = self.policy[er.route_id(r)]
+            if e["scope"] == "admin" and "web" in cm[(r["method"], r["path"])]:
+                self.assertEqual("403-with-message", e["web_token"])
+                self.assertTrue(e["web_message"].startswith("Настройки → "), er.route_id(r))
+
+    def test_local_admin_routes_are_admin_and_allowed(self):
+        for rid, e in self.policy.items():
+            if e["local_admin"]:
+                self.assertTrue(e["scope"] == "admin" or e["scope"].startswith("predicate:"), rid)
+                self.assertNotEqual("403", e["local_token"], rid)
+
+    def test_rev_reads_git_not_working_tree(self):
+        with tempfile.TemporaryDirectory() as d:
+            subprocess.run(["git", "init", "-q", d], check=True)
+            for rel, body in (("daemon/src/main.cpp", 'if (req.method == "GET" && req.path == "/api/x") {}\n'),
+                              ("daemon/src/net/spotify_music.cpp", "\n")):
+                os.makedirs(os.path.dirname(os.path.join(d, rel)), exist_ok=True)
+                with open(os.path.join(d, rel), "w") as fh:
+                    fh.write(body)
+            subprocess.run(["git", "-C", d, "add", "."], check=True)
+            subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false",
+                            "commit", "-qm", "x"], check=True)
+            with open(os.path.join(d, "daemon/src/main.cpp"), "w") as fh:
+                fh.write("// route table moved out\n")  # working tree no longer has the route
+            self.assertEqual([("GET", "/api/x")], [(r["method"], r["path"]) for r in er.extract(d, "HEAD")])
 
 
 if __name__ == "__main__":
