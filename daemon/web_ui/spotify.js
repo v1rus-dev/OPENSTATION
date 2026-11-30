@@ -172,11 +172,6 @@
     else clearTimeout(pollTimer);
   }
   window.spotifyVisible = (active) => { visible = active; updateVisibility(); };
-  window.setSpotifySetupQr = (url, png) => {
-    byId("spSetupAddress").textContent = "Откройте веб-пульт на телефоне: " + url;
-    byId("spSetupQr").src = "data:image/png;base64," + png;
-    byId("spSetupQr").hidden = false;
-  };
   document.addEventListener("visibilitychange", () => {
     visible = document.visibilityState !== "hidden";
     updateVisibility();

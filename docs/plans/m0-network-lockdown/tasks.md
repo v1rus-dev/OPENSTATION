@@ -486,3 +486,4 @@
   - grep по ключевым словам
   - ревью в `/finalize`
   - (satisfies AC-8 часть README)
+- status: done (T-15: README «Безопасность», docs/capabilities 02/04, спецификация Change log, `web_ui`; хвосты T-9/T-11/T-12b закрыты, см. progress.md)

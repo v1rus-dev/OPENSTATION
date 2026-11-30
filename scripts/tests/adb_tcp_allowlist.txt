@@ -31,6 +31,9 @@ daemon/web_ui/index.html	adb connect station-max.local:5555
 # --- docs
 README.md	по Wi-Fi `IP:5555`
 README.md	ADB по TCP (порт 5555)
+README.md	ADB по TCP (`:5555`) выключены по умолчанию
+README.md	`adb connect IP:5555` (ADB по сети выключен)
+README.md	# ADB по сети (порт 5555):
 
 # --- client side: `adb connect` to a station that has ADB over TCP enabled
 scripts/deploy.ps1	$DeviceSerial = "${DeviceSerial}:5555"

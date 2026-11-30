@@ -3,6 +3,16 @@
 Источник: `daemon/src/main.cpp` (константа версии `main.cpp:67`), `daemon/src/web/http_ws_server.cpp`, подсистемы в `daemon/src/net|assistant|hw|plugins|ota|wyoming`.
 Все пути к файлам ниже даны относительно `daemon/src/`. Ссылки вида `main.cpp:4395` — строка, где начинается обработчик.
 
+> **Обновление M0 (2026-11-30, firmware 1.6.48).** Текст ниже описывает код 1.6.47; следующие факты его перекрывают:
+> - Порт `webPort` (8080) слушает **только `127.0.0.1`**; из LAN API и веб-интерфейс недоступны. Запрос с `Host`, отличным от loopback, получает `403 {"error":"host_forbidden"}`, с чужим `Origin` (или `Sec-Fetch-Site: cross-site`) — `403 {"error":"origin_forbidden"}`. Веб-интерфейс (`web_assets`) — только локальный.
+> - mDNS: **нет `_http._tcp`**; `_wyoming._tcp` анонсируется только при `wyoming.enabled`, `_adb._tcp` — только при `network.wifiAdbEnabled` (§15).
+> - **Wyoming и ADB по TCP выключены по умолчанию** (`wyoming.enabled=false`, `network.wifiAdbEnabled=false`); при обновлении миграции `wyoming_disable_v1` и `wifi_adb_reset_v1` один раз выключают их, ручное включение сохраняется. Порт Wyoming при ручном включении слушает LAN.
+> - Секреты (ключ Gemini, пароль MQTT, токен HA и др.) лежат в **`/data/local/openstation/secrets.json`** (`0600`, root), а не в `config.json`; `GET /api/status` отдаёт только признаки вроде `assistant.geminiApiKeySet`. Каталог `/data/local/openstation` — `0711`.
+> - `ota.repoTrusted` (в `/api/status.ota` и `/api/ota/status`): `true` только для доверенного форка; чужой `ota.repo` сохраняется, но помечается `false`.
+> - `/api/status.upgradeNotice`: `{pending, wyomingDisabledByMigration}` — `pending=true` после обновления, пока пользователь не подтвердит уведомление (`POST /api/config {"ui":{"securityNoticeShown":true}}`); `wyomingDisabledByMigration=true`, если миграция выключила включённый Wyoming и он всё ещё выключен.
+> - Также в `/api/status`: `security.adbTcpResidual` / `security.rebootHint` (итог миграции `rc_local`), `config.security`, `config.ui`.
+> - До M3 любое приложение на станции может вызывать API на `127.0.0.1:8080` с root-последствиями (включая `POST /api/system/wifi_adb`); M0 закрывает только LAN-поверхность.
+
 Маркировка достоверности: **[код]** — прочитано в коде; **[?]** — не удалось подтвердить до конца / выведено косвенно.
 
 ---
@@ -12,9 +22,9 @@
 | Аспект | Факт |
 |---|---|
 | Протокол | HTTP/1.1, **каждое соединение закрывается после ответа** (`Connection: close`) `http_ws_server.cpp:~497`. Keep-alive нет. |
-| Порт | `webPort` из конфига, по умолчанию **8080**, слушает `0.0.0.0` (`http_ws_server.cpp:129-160`). Смена порта применяется только после рестарта демона [код]. |
+| Порт | `webPort` из конфига, по умолчанию **8080**, слушает `127.0.0.1` с M0 (было `0.0.0.0`; `http_ws_server.cpp:129-160`). Смена порта применяется только после рестарта демона [код]. |
 | Лимит соединений | не более **64** одновременных (`http_ws_server.cpp:~220`, `conns_.size() >= 64`). |
-| Аутентификация | **Нет вообще.** Любой хост в сети может вызвать любой эндпоинт. |
+| Аутентификация | **Нет.** С M0 порт доступен только локально (см. обновление M0), но любой локальный процесс может вызвать любой эндпоинт. |
 | CORS | **Нет заголовков CORS.** `OPTIONS` отвечает `204` без `Access-Control-*` (`http_ws_server.cpp:727`). Браузерное приложение с другого origin не сможет вызывать API; нативный мобильный клиент — сможет. |
 | Размер тела | по умолчанию **2 МБ**; `POST /api/apps/install` — **160 МБ** (стримится во временный файл); `POST /api/bootanim/upload` — **24 МБ**. Превышение → `413 {"error":"file too large (max N MB)"}` (`http_ws_server.cpp:638-650`). |
 | Chunked | `Transfer-Encoding: chunked` не поддерживается → `501 {"error":"chunked transfer-encoding not supported"}`. Нужен `Content-Length`. |
@@ -367,11 +377,11 @@ TCP `wyoming.port` (10700), протокол Wyoming (JSONL + payload). Прин
 Мультикаст `224.0.0.251:5353`, имя хоста `<deviceHostname>.local` (sanitize: `[a-z0-9-]`, пробел/`_`→`-`, по умолчанию `station-max`). TTL записей 120 с, анонс при старте/смене имени/порта и ответ на запросы; goodbye (TTL 0) при остановке. Записи:
 | Сервис | Инстанс | Порт | TXT |
 |---|---|---|---|
-| `_http._tcp.local` | `<host>._http._tcp.local` | `webPort` (8080) | `path=/`, `model=Yandex Station Max` |
-| `_wyoming._tcp.local` | `<host>._wyoming._tcp.local` | `wyoming.port` (10700) | `type=satellite` |
-| `_adb._tcp.local` (только если ADB по Wi‑Fi слушает) | `<host>._adb._tcp.local` | `network.wifiAdbPort` (5555) | `name=OpenStation Max`, `v=1` |
+| ~~`_http._tcp.local`~~ | убран в M0 (8080 только loopback) | — | — |
+| `_wyoming._tcp.local` (только при `wyoming.enabled`) | `<host>._wyoming._tcp.local` | `wyoming.port` (10700) | `type=satellite` |
+| `_adb._tcp.local` (только при `network.wifiAdbEnabled`) | `<host>._adb._tcp.local` | `network.wifiAdbPort` (5555) | `name=OpenStation Max`, `v=1` |
 Плюс A-запись `<host>.local` → IPv4 (`:308-330`).
-**Отдельного маркера «OpenStation» (типа `_openstation._tcp`) нет.** `_http._tcp` с TXT `model=Yandex Station Max` — единственный признак для обнаружения станции приложением; рекомендуется добавить специфичный сервис (см. файл 04).
+**Отдельного маркера «OpenStation» (типа `_openstation._tcp`) нет, а `_http._tcp` в M0 убран**, поэтому обнаружения станции по mDNS сейчас нет; рекомендуется добавить специфичный сервис (см. файл 04).
 Остальные видимые в сети сервисы: Spotify Connect receiver и AirPlay 2 receiver рекламируют себя собственными реализациями (`/data/local/openstation/receivers/spotify`, `/data/local/tmp/ya-airplay`) — [?] детали не в демоне. A2DP sink BT-имя — `OpenStation Max`.
 
 ---
