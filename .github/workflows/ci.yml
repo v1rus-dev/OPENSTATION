@@ -45,6 +45,40 @@ jobs:
             node --check "$f"
           done
 
+  openapi-lint:
+    name: OpenAPI lint and route check
+    runs-on: ubuntu-latest
+    env:
+      REDOCLY_TELEMETRY: "off"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      # @redocly/cli is pinned to 2.79.0 by package-lock.json (integrity-checked); no install scripts run.
+      - name: Install Redocly CLI
+        working-directory: tools/openapi
+        run: npm ci --ignore-scripts
+
+      - name: Lint openapi-v1.yaml
+        run: >
+          tools/openapi/node_modules/.bin/redocly lint --config docs/api/redocly.yaml
+          --format github-actions docs/api/openapi-v1.yaml
+
+      - name: npm audit
+        working-directory: tools/openapi
+        run: npm audit --audit-level=moderate
+
+      - name: Bundle and compare with the daemon's v1 routes (openapi_routes_test)
+        run: |
+          cmake -S daemon -B daemon/build-openapi -DOPENSTATION_BUILD_TESTS=ON
+          cmake --build daemon/build-openapi --target v1_routes_dump -j"$(nproc)"
+          tools/openapi/node_modules/.bin/redocly bundle --config docs/api/redocly.yaml --ext json \
+            -o daemon/build-openapi/openapi.json docs/api/openapi-v1.yaml
+          python3 -I tools/openapi/openapi_routes_test.py daemon/build-openapi/v1_routes_dump daemon/build-openapi/openapi.json
+
   daemon-ndk-build:
     name: Android arm64 NDK daemon build
     runs-on: ubuntu-latest

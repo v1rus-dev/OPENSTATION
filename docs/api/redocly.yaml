@@ -1,0 +1,10 @@
+# Redocly CLI config for docs/api/openapi-v1.yaml (AC-18). `recommended` ruleset; a rule that conflicts with the
+# contract is switched off here with a reason, never with --skip-rule in CI.
+extends:
+  - recommended
+
+telemetry: off
+
+rules:
+  # The repository has no LICENSE file, so there is no license to declare in `info`.
+  info-license: off

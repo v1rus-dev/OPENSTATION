@@ -211,6 +211,7 @@
   - (AC-17, AC-13 v1-часть M1, AC-22)
 
 ## T-10 — OpenAPI 3.0.3, Redocly CLI, `openapi_routes_test`
+- status: done (R5)
 - after: T-9
 - files:
   - `docs/api/openapi-v1.yaml`, `docs/api/redocly.yaml` (new)

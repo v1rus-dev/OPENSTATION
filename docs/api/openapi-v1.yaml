@@ -1,0 +1,268 @@
+openapi: 3.0.3
+info:
+  title: OpenStation station API v1
+  version: "1"
+  description: |
+    Control API of an OpenStation station. M1 publishes the loopback listener only: `GET /api/v1/info`.
+    Pairing, clients, state and the WS v1 endpoint arrive with M2a (their paths are added with their routes,
+    because `openapi_routes_test` compares this file with the routes the daemon registers).
+
+    Every error answers with the envelope `{"ok":false,"error":{"code","message",...}}`; extra fields
+    (`confirmId`, `expiresInSec`, `operation`, `retryAfterSec`) are inside `error`.
+servers:
+  - url: https://{host}:8443
+    description: TLS listener (M2a); `host` is the station's LAN address or mDNS name.
+    variables:
+      host:
+        default: openstation.local
+  - url: http://127.0.0.1:8080
+    description: Loopback listener (on the station itself, diagnostics and the launcher).
+security:
+  - bearer: []
+tags:
+  - name: station
+    description: Station identity and state.
+paths:
+  /api/v1/info:
+    get:
+      tags: [station]
+      operationId: getInfo
+      summary: Station identity, TLS and pairing state
+      description: |
+        No authentication (also on loopback). While `tls` is `initializing` the TLS listener is not up yet and
+        clients must wait for `ready`; `spkiSha256` is empty until the certificate exists.
+      security: []
+      responses:
+        "200":
+          description: Station info.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InfoResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "410":
+          $ref: "#/components/responses/Gone"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "428":
+          $ref: "#/components/responses/PreconditionRequired"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: Client token issued by pairing (M2a). Routes of M1 do not use it.
+  schemas:
+    InfoResponse:
+      type: object
+      required: [ok, data]
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        data:
+          $ref: "#/components/schemas/Info"
+    Info:
+      type: object
+      required: [id, name, model, fw, apiVersion, tls, pairing, provisioning, ota, spkiSha256]
+      properties:
+        id:
+          type: string
+          description: First 8 hex characters of SHA-256(ro.serialno) (a persisted random source when the serial is empty).
+          example: a1b2c3d4
+        name:
+          type: string
+          description: mDNS host name.
+          example: station-max
+        model:
+          type: string
+          enum: [yandexstation_2]
+        fw:
+          type: string
+          example: 1.6.48
+        apiVersion:
+          type: integer
+          enum: [1]
+        tls:
+          type: string
+          enum: [initializing, ready]
+        pairing:
+          type: object
+          required: [windowOpen, clients, maxClients]
+          properties:
+            windowOpen:
+              type: boolean
+            clients:
+              type: integer
+              minimum: 0
+            maxClients:
+              type: integer
+              example: 8
+        provisioning:
+          type: object
+          required: [bleAvailable]
+          properties:
+            bleAvailable:
+              type: boolean
+              nullable: true
+              description: null while unknown.
+        ota:
+          type: object
+          required: [repoTrusted]
+          properties:
+            repoTrusted:
+              type: boolean
+        spkiSha256:
+          type: string
+          description: Hex SHA-256 of the certificate SPKI; empty until the certificate exists.
+    Error:
+      type: object
+      required: [ok, error]
+      properties:
+        ok:
+          type: boolean
+          enum: [false]
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - bad_request
+                - pairing_commit_mismatch
+                - body_hash_mismatch
+                - unauthorized
+                - token_expired
+                - insufficient_scope
+                - confirmation_invalid
+                - confirmation_rejected
+                - origin_forbidden
+                - host_forbidden
+                - pairing_window_closed
+                - pairing_proof_invalid
+                - pairing_spki_mismatch
+                - not_found
+                - pairing_not_found
+                - pairing_queue_full
+                - clients_limit
+                - confirmation_busy
+                - pairing_expired
+                - pairing_cancelled
+                - body_too_large
+                - physical_confirmation_required
+                - rate_limited
+                - internal
+            message:
+              type: string
+              description: Russian text for the user.
+            confirmId:
+              type: string
+              description: 428 only.
+            expiresInSec:
+              type: integer
+              description: 428 only.
+            operation:
+              type: string
+              description: 428 only.
+            retryAfterSec:
+              type: integer
+              description: 429 only (also the Retry-After header).
+  responses:
+    BadRequest:
+      description: "`bad_request`, `pairing_commit_mismatch`, `body_hash_mismatch`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unauthorized:
+      description: "`unauthorized`, `token_expired`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Forbidden:
+      description: "`insufficient_scope`, `confirmation_invalid`, `confirmation_rejected`, `origin_forbidden`, `host_forbidden`, `pairing_window_closed`, `pairing_proof_invalid`, `pairing_spki_mismatch`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: "`not_found`, `pairing_not_found`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Conflict:
+      description: "`pairing_queue_full`, `clients_limit`, `confirmation_busy`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Gone:
+      description: "`pairing_expired`, `pairing_cancelled`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PayloadTooLarge:
+      description: "`body_too_large`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    PreconditionRequired:
+      description: "`physical_confirmation_required`: confirm on the station (`error.confirmId`, `error.expiresInSec`, `error.operation`)."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    TooManyRequests:
+      description: "`rate_limited` (`error.retryAfterSec`)."
+      headers:
+        Retry-After:
+          description: Seconds until the next attempt.
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    InternalError:
+      description: "`internal`."
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+x-websocket:
+  description: |
+    WS v1 at `wss://<host>:8443/api/v1/ws` (M2a; the path is added to `paths` together with its route).
+    Authentication per AC-40. Frames are JSON text.
+  client-to-server:
+    - op: subscribe
+      example: {"op": "subscribe", "topics": ["status", "assistant"]}
+  server-to-client:
+    - op: snapshot
+      fields: [topic, seq, data]
+    - op: event
+      fields: [topic, seq, data]
+      note: after the snapshot only events with seq greater than snapshot.seq.
+    - op: resync
+      note: the client queue overflowed; subscribe again. Allowed at most once per 10 s per client, otherwise the connection is closed with 1008.
+  close-codes:
+    "1008": policy violation (second resync within 10 s, more than 100 messages per minute, no write progress for 2 s).
+    "1009": incoming message larger than 64 KiB.
+  topics-m1: [status, assistant, timers, alarms, ota, weather, log]

@@ -1,0 +1,11 @@
+{
+  "name": "openstation-openapi-tools",
+  "private": true,
+  "description": "OpenAPI lint/bundle for docs/api/openapi-v1.yaml (dev/CI only)",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.79.0"
+  }
+}
