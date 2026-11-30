@@ -138,8 +138,6 @@ class YandexMusicActivity : Activity() {
     private lateinit var tvAuthSummary: TextView
     private lateinit var btnAuthLogout: LinearLayout
     private lateinit var btnQualityNormal: TextView
-    private lateinit var ivWebQr: ImageView
-    private lateinit var tvWebHint: TextView
 
     private var lastRenderedCoverUrl = ""
     private var lastQueueSignature = ""
@@ -157,12 +155,6 @@ class YandexMusicActivity : Activity() {
         }
     }
 
-    private val networkReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            if (::ivWebQr.isInitialized && ::tvWebHint.isInitialized) updateWebQrInfo()
-        }
-    }
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         StationAudioService.ensureStarted(this)
@@ -172,9 +164,6 @@ class YandexMusicActivity : Activity() {
 
         try {
             registerReceiver(stateReceiver, IntentFilter(YandexMusicPlayer.ACTION_MUSIC_STATE))
-        } catch (_: Throwable) {}
-        try {
-            registerReceiver(networkReceiver, IntentFilter(ConnectivityManager.CONNECTIVITY_ACTION))
         } catch (_: Throwable) {}
 
         refreshFromService()
@@ -216,7 +205,6 @@ class YandexMusicActivity : Activity() {
         vinylAnimator?.cancel()
         passportDialog?.dismiss()
         try { unregisterReceiver(stateReceiver) } catch (_: Throwable) {}
-        try { unregisterReceiver(networkReceiver) } catch (_: Throwable) {}
         super.onDestroy()
     }
 
@@ -344,20 +332,10 @@ class YandexMusicActivity : Activity() {
                 if (uri.scheme == "http" && uri.host == "127.0.0.1" && uri.port == 8080) return false
                 if (uri.scheme == "https" && uri.host in setOf("open.spotify.com", "developer.spotify.com")) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, uri)) }.onFailure {
-                        Toast.makeText(this@YandexMusicActivity, "Откройте эту ссылку в веб-пульте", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@YandexMusicActivity, "Не удалось открыть ссылку", Toast.LENGTH_SHORT).show()
                     }
                 }
                 return true
-            }
-
-            override fun onPageFinished(view: WebView, url: String) {
-                val home = SetupAddress.webUrl(detectLocalIp()) ?: return
-                val link = "$home/?music=spotify"
-                val image = QrGenerator.generateBitmap(link, dp(152)) ?: return
-                val buffer = ByteArrayOutputStream()
-                image.compress(Bitmap.CompressFormat.PNG, 100, buffer)
-                val png = Base64.encodeToString(buffer.toByteArray(), Base64.NO_WRAP)
-                view.evaluateJavascript("window.setSpotifySetupQr && window.setSpotifySetupQr(${JSONObject.quote(link)},${JSONObject.quote(png)})", null)
             }
         }
         providerContent.addView(this, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -1022,46 +1000,13 @@ class YandexMusicActivity : Activity() {
         }
         qualRow.addView(btnQualityNormal)
 
-        val qrBox = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-            setBackgroundResource(R.drawable.bg_tile)
-        }
-        val qrWrap = LinearLayout(this).apply {
-            setPadding(dp(5), dp(5), dp(5), dp(5))
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(8).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(14)
-            }
-        }
-        ivWebQr = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(92), dp(92))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        qrWrap.addView(ivWebQr)
-
-        tvWebHint = TextView(this).apply {
-            text = "Быстрая отправка токена с телефона:\nОткройте веб-пульт колонки и перейдите на вкладку «Пульт, Музыка & ТВ»."
-            setTextColor(Color.parseColor("#CBD5E1"))
-            textSize = 12.5f
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        qrBox.addView(qrWrap)
-        qrBox.addView(tvWebHint)
-
         panel.addView(tvH1)
         panel.addView(tvAuthSummary)
         panel.addView(authBtns)
         panel.addView(tvH2)
         panel.addView(qualRow)
-        panel.addView(qrBox)
         scroll.addView(panel)
 
-        updateWebQrInfo()
         return scroll
     }
 
@@ -1079,7 +1024,6 @@ class YandexMusicActivity : Activity() {
 
         when (tab) {
             "collection" -> loadCollection()
-            "auth" -> updateWebQrInfo()
             "search" -> etSearch.post { etSearch.requestFocus() }
         }
     }
@@ -1463,7 +1407,7 @@ class YandexMusicActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setTitle("Вход по OAuth токену Яндекс Музыки")
-            .setMessage("Вставьте OAuth-токен (можно также отправить с телефона через Веб-пульт колонки).")
+            .setMessage("Вставьте OAuth-токен.")
             .setView(et)
             .setPositiveButton("Войти") { _, _ ->
                 val raw = et.text?.toString()?.trim() ?: ""
@@ -1741,23 +1685,6 @@ class YandexMusicActivity : Activity() {
             }
         }
         return super.dispatchKeyEvent(event)
-    }
-
-    private fun updateWebQrInfo() {
-        val ip = detectLocalIp()
-        val url = SetupAddress.webUrl(ip)
-        (ivWebQr.parent as? View)?.visibility = if (url == null) View.GONE else View.VISIBLE
-        if (url == null) {
-            ivWebQr.setImageDrawable(null)
-            tvWebHint.text = "Подключите станцию к сети, чтобы открыть веб-пульт на телефоне или ПК."
-        } else {
-            tvWebHint.text = "Быстрый вход через веб-пульт ($url):\nНа телефоне или ПК откройте вкладку «Пульт, Музыка & ТВ» и вставьте OAuth-токен — плеер сразу подхватит аккаунт."
-            ivWebQr.setImageBitmap(QrGenerator.generateBitmap(url, dp(92)))
-        }
-    }
-
-    private fun detectLocalIp(): String {
-        return LocalNetworkAddress.find(this)
     }
 
     private fun makeTextPill(label: String, onClick: () -> Unit): TextView = TextView(this).apply {

@@ -55,9 +55,6 @@ class SetupWizardActivity : Activity() {
     private var manualLaunch = false
     private var postOtaVersion = ""
     private var initialSetupCompleted: Boolean? = null
-    private var lastQrUrl: String? = null
-    private var lastQrBitmap: Bitmap? = null
-    private var hasQrState = false
     private var lastKwsDetections = -1
     private var progressAnim: ValueAnimator? = null
 
@@ -79,15 +76,11 @@ class SetupWizardActivity : Activity() {
     private lateinit var remoteHeroView: WizardHeroGlyphView
     private lateinit var tvRemoteStatus: TextView
     private lateinit var tvRemoteAutoPill: TextView
-    private lateinit var ivQrScreen1: ImageView
-    private lateinit var tvQrUrlScreen1: TextView
 
     // Screen 2: Wi-Fi & Phone Link
     private lateinit var wifiHeroView: WizardHeroGlyphView
     private lateinit var tvWifiStatus: TextView
     private lateinit var btnWifiDnsToggle: TextView
-    private lateinit var ivQrScreen2: ImageView
-    private lateinit var tvQrUrlScreen2: TextView
 
     // Screen 3: OTA Update
     private lateinit var otaHeroView: WizardHeroGlyphView
@@ -201,7 +194,6 @@ class SetupWizardActivity : Activity() {
         buildUi()
         runEntranceAnimation()
         updateStepUi(focusContent = true, animateTransition = false)
-        updateQrCodes(detectLocalIp())
         pollDaemonStatus()
         if (!bleAutoStarted) {
             bleAutoStarted = true
@@ -636,10 +628,7 @@ class SetupWizardActivity : Activity() {
         })
         rightCol.addView(btnRow)
 
-        val qrTuple = makeCompactQrBox("Телефон работает как пульт и клавиатура")
-        ivQrScreen1 = qrTuple.first
-        tvQrUrlScreen1 = qrTuple.second
-        rightCol.addView(qrTuple.third)
+        rightCol.addView(makeScreenSub(getString(R.string.remote_moved_to_app)))
 
         root.addView(heroCol)
         root.addView(rightCol)
@@ -707,10 +696,7 @@ class SetupWizardActivity : Activity() {
         })
         rightCol.addView(btnRow)
 
-        val qrTuple = makeCompactQrBox("Мастер в телефоне — удобно вставить API-ключ")
-        ivQrScreen2 = qrTuple.first
-        tvQrUrlScreen2 = qrTuple.second
-        rightCol.addView(qrTuple.third)
+        rightCol.addView(makeScreenSub(getString(R.string.remote_moved_to_app)))
 
         root.addView(heroCol)
         root.addView(rightCol)
@@ -956,6 +942,15 @@ class SetupWizardActivity : Activity() {
         actRow.addView(btnStep4AgentToggle)
         rightCol.addView(actRow)
 
+        // AC-41a: the key used to be pasted from the phone web remote; now it can be deferred.
+        rightCol.addView(makeActionPill(getString(R.string.setup_skip)) {
+            skipToNextStep()
+        }.apply {
+            (layoutParams as LinearLayout.LayoutParams).topMargin = dp(10)
+        })
+        rightCol.addView(makeScreenSub(getString(R.string.setup_skip_later)))
+        rightCol.addView(makeScreenSub(getString(R.string.setup_skip_consequence)))
+
         root.addView(heroCol)
         root.addView(rightCol)
         return root
@@ -1019,6 +1014,9 @@ class SetupWizardActivity : Activity() {
             Toast.makeText(this, "Запускаем Мою волну...", Toast.LENGTH_SHORT).show()
         }.apply {
             SpriteIcons.setStart(this, R.drawable.ic_wave, 15, 6)
+        })
+        ymBtns.addView(makeActionPill(getString(R.string.setup_skip)) {
+            skipToNextStep()
         })
         leftCard.addView(ymBtns)
 
@@ -1421,6 +1419,14 @@ class SetupWizardActivity : Activity() {
         }
     }
 
+    private fun skipToNextStep() {
+        if (currentStep < TOTAL_STEPS) {
+            prevStep = currentStep
+            currentStep++
+            updateStepUi(focusContent = true, animateTransition = true)
+        }
+    }
+
     private fun syncChoicesHighlight() {
         fun styleMap(map: Map<String, TextView>, selectedKey: String) {
             map.forEach { (k, tv) ->
@@ -1666,7 +1672,6 @@ class SetupWizardActivity : Activity() {
         curWifiSsid = detectWifiSsid()
         if (!SetupAddress.isUsableIpv4(localIp)) {
             curIp = ""
-            updateQrCodes("")
         }
         thread(isDaemon = true) {
             var conn: HttpURLConnection? = null
@@ -1708,7 +1713,7 @@ class SetupWizardActivity : Activity() {
                         if (initialSetupCompleted == null) {
                             initialSetupCompleted = setupDone
                         } else if (!manualLaunch && initialSetupCompleted == false && setupDone && !postOtaPending) {
-                            Toast.makeText(this, "Настройка завершена с веб-пульта!", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(this, "Настройка завершена", Toast.LENGTH_SHORT).show()
                             dismissWizardAndFinish(markSkipped = true)
                             return@post
                         }
@@ -1779,7 +1784,6 @@ class SetupWizardActivity : Activity() {
     }
 
     private fun renderPolledStatus(postOtaPending: Boolean) {
-        updateQrCodes(curIp)
         renderDynamicAssistantTexts()
 
         val otaBannerVer = postOtaVersion.ifEmpty { if (postOtaPending) curFwVersion else "" }
@@ -1909,27 +1913,6 @@ class SetupWizardActivity : Activity() {
         syncChoicesHighlight()
     }
 
-    private fun updateQrCodes(ip: String) {
-        val url = SetupAddress.wizardUrl(ip)
-        if (!hasQrState || url != lastQrUrl) {
-            hasQrState = true
-            lastQrUrl = url
-            lastQrBitmap = if (url != null) QrGenerator.generateBitmap(url, 150) else null
-        }
-        val bmp = lastQrBitmap
-        val label = url ?: "Подключите Wi-Fi для QR-доступа"
-        listOf(ivQrScreen1 to tvQrUrlScreen1, ivQrScreen2 to tvQrUrlScreen2).forEach { (iv, tv) ->
-            if (bmp != null) {
-                iv.visibility = View.VISIBLE
-                iv.setImageBitmap(bmp)
-            } else {
-                iv.visibility = View.INVISIBLE
-                iv.setImageDrawable(null)
-            }
-            tv.text = label
-        }
-    }
-
     private fun detectLocalIp(): String = LocalNetworkAddress.find(this)
 
     private fun makeScreenTitle(title: String): TextView = TextView(this).apply {
@@ -1976,52 +1959,6 @@ class SetupWizardActivity : Activity() {
             setStroke(dp(1), Color.parseColor("#33FFFFFF"))
             cornerRadius = dp(999).toFloat()
         }
-    }
-
-    private fun makeCompactQrBox(caption: String): Triple<ImageView, TextView, LinearLayout> {
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(10), dp(8), dp(14), dp(8))
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#1AFFFFFF"))
-                setStroke(dp(1), Color.parseColor("#2AFFFFFF"))
-                cornerRadius = dp(14).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        val whiteFrame = FrameLayout(this).apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = GradientDrawable().apply {
-                setColor(Color.WHITE)
-                cornerRadius = dp(8).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(dp(64), dp(64)).apply { marginEnd = dp(12) }
-        }
-        val iv = ImageView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        whiteFrame.addView(iv)
-        val txtCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        txtCol.addView(TextView(this).apply {
-            text = caption
-            setTextColor(Color.parseColor("#F8FAFC"))
-            textSize = 12f
-            typeface = Typeface.DEFAULT_BOLD
-        })
-        val tvUrl = TextView(this).apply {
-            text = "Загрузка адреса..."
-            setTextColor(Color.parseColor("#38BDF8"))
-            textSize = 11.5f
-            setPadding(0, dp(2), 0, 0)
-        }
-        txtCol.addView(tvUrl)
-        box.addView(whiteFrame)
-        box.addView(txtCol)
-        return Triple(iv, tvUrl, box)
     }
 
     private fun makeSummaryTile(): TextView = TextView(this).apply {
@@ -2259,8 +2196,6 @@ class SetupWizardActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         try { progressAnim?.cancel() } catch (_: Throwable) {}
         progressAnim = null
-        try { lastQrBitmap?.let { if (!it.isRecycled) it.recycle() } } catch (_: Throwable) {}
-        lastQrBitmap = null
         try { StationAudioService.instance?.bleRemoteManager?.stopScan() } catch (_: Throwable) {}
         super.onDestroy()
     }

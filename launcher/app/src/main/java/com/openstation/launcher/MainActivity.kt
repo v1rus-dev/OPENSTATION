@@ -249,7 +249,6 @@ class MainActivity : Activity() {
     private lateinit var tvDate: TextView
     private lateinit var tvIpLine: TextView
     private lateinit var tvStationTelemetry: TextView
-    private lateinit var ivQr: ImageView
     private lateinit var btnOtaUpdate: TextView
     @Volatile private var otaLatestJson: JSONObject? = null
     private var otaDialog: AlertDialog? = null
@@ -334,7 +333,6 @@ class MainActivity : Activity() {
     private var volumePct = 50
     @Volatile private var daemonOnline = false
     @Volatile private var cachedAppsJson = ""
-    private var lastQrIp: String? = null
     private var setupCompletedState: Boolean? = null
     private var wizardAutoOpenedThisRun = false
 
@@ -1909,46 +1907,24 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val qrFrame = LinearLayout(this).apply {
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            alpha = 0.94f
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F1F5F9"))
-                cornerRadius = dp(10).toFloat()
-            }
-        }
-        ivQr = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
-            scaleType = ImageView.ScaleType.FIT_CENTER
-        }
-        qrFrame.addView(ivQr)
         val qrTxtCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(10), 0, 0, 0)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val tvQrLbl = TextView(this).apply {
-            text = "Веб-пульт"
-            setTextColor(Color.parseColor("#F1F5F9"))
-            textSize = 12.5f
-            typeface = Typeface.DEFAULT_BOLD
-        }
         tvIpLine = TextView(this).apply {
-            text = "127.0.0.1:8080"
+            text = ""
             setTextColor(Color.parseColor("#38BDF8"))
             textSize = 10.5f
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
         val tvQrSub = TextView(this).apply {
-            text = "Откройте на телефоне"
+            text = getString(R.string.remote_moved_to_app)
             setTextColor(Color.parseColor("#94A3B8"))
             textSize = 10f
         }
-        qrTxtCol.addView(tvQrLbl)
         qrTxtCol.addView(tvIpLine)
         qrTxtCol.addView(tvQrSub)
-        qrRow.addView(qrFrame)
         qrRow.addView(qrTxtCol)
 
         clockQrCol.addView(tvClock)
@@ -3258,20 +3234,14 @@ class MainActivity : Activity() {
 
     private fun updateNetworkHeader(ipOverride: String? = null, force: Boolean = false) {
         val ip = ipOverride ?: detectLocalIp(force)
-        val url = SetupAddress.webUrl(ip)
-        val ipLine = if (url != null) {
-            "$ip:8080"
+        val ipLine = if (SetupAddress.isUsableIpv4(ip)) {
+            ip
         } else {
             "Подключите станцию к сети"
         }
         if (force || ipLine != lastIpLineStr) {
             lastIpLineStr = ipLine
             tvIpLine.text = ipLine
-        }
-        if (ip != lastQrIp) {
-            lastQrIp = ip
-            (ivQr.parent as? View)?.visibility = if (url == null) View.GONE else View.VISIBLE
-            ivQr.setImageBitmap(if (url == null) null else QrGenerator.generateBitmap(url, 180))
         }
     }
 

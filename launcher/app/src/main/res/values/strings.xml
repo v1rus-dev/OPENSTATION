@@ -4,4 +4,8 @@
     <string name="service_notif_channel">OpenStation Audio &amp; Hardware</string>
     <string name="service_notif_title">OpenStation Max активен</string>
     <string name="service_notif_text">Системный EQ, визуализатор спектра LED и HDMI-CEC</string>
+    <string name="remote_moved_to_app">Часть настроек доступна здесь, остальные появятся в приложении OpenStation</string>
+    <string name="setup_skip_later">Настроить позже: Настройки → Ассистент</string>
+    <string name="setup_skip_consequence">Без ключа ассистент не будет отвечать</string>
+    <string name="setup_skip">Пропустить</string>
 </resources>
