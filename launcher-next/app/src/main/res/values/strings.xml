@@ -109,4 +109,7 @@
     <string name="apps_menu_about">О приложении</string>
     <string name="apps_menu_delete">Удалить</string>
     <string name="apps_menu_danger">Опасное</string>
+    <string name="saver_description">Заставка</string>
+    <string name="saver_now_playing">%1$s — %2$s</string>
+    <string name="saver_show_now">Показать сейчас</string>
 </resources>

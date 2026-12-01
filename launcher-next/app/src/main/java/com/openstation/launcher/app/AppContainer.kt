@@ -16,6 +16,22 @@ import com.openstation.launcher.app.home.FixedNowPlayingSource
 import com.openstation.launcher.app.home.HomeStateHolder
 import com.openstation.launcher.app.home.WifiStatusSource
 import com.openstation.launcher.app.nav.ScreenStack
+import com.openstation.launcher.app.screensaver.BitmapBounds
+import com.openstation.launcher.app.screensaver.SaverBlockSources
+import com.openstation.launcher.app.screensaver.SaverConfig
+import com.openstation.launcher.app.screensaver.SaverKeyRouter
+import com.openstation.launcher.app.screensaver.SaverSetup
+import com.openstation.launcher.app.screensaver.ScreensaverController
+import com.openstation.launcher.app.screensaver.Wallpaper
+import com.openstation.launcher.app.screensaver.WallpaperCatalog
+import com.openstation.launcher.app.screensaver.WallpaperDecoder
+import com.openstation.launcher.app.screensaver.WallpaperValidator
+import com.openstation.launcher.R
+import android.util.Log
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 import com.openstation.launcher.app.settings.SettingsStore
 import com.openstation.launcher.daemon.AssistButtonAction
 import com.openstation.launcher.daemon.DaemonClient
@@ -94,5 +110,52 @@ class AppContainer(context: Context) {
             wifi = WifiStatusSource(appContext).connected,
             assist = { assist.run() },
         )
+    }
+
+    /** Заставка (T-16): запреты, автомат простоя, маршрутизатор клавиш и список обоев (читается на IO при старте). */
+    val saverBlockers by lazy { SaverBlockSources(screenStack) }
+    private val saverWallpapers = MutableStateFlow<List<Wallpaper>>(emptyList())
+
+    val saverController: ScreensaverController by lazy {
+        ScreensaverController(
+            scope = scope,
+            idleMinutes = { settings.screensaverIdleMinutes },
+            blockers = saverBlockers::current,
+            wallpaperCount = { saverWallpapers.value.size },
+            minutesOptions = SettingsStore.SCREENSAVER_OPTIONS,
+        ).also { c -> saverBlockers.external.onEach { c.onBlockersChanged() }.launchIn(scope) }
+    }
+
+    val saverKeys: SaverKeyRouter by lazy { SaverKeyRouter(saverController) }
+
+    private val wallpaperDecoder by lazy {
+        WallpaperDecoder(
+            openBuiltin = { appContext.resources.openRawResource(it) },
+            io = Dispatchers.IO,
+            log = { Log.w(TAG, it) },
+        )
+    }
+
+    /** Вид заставки — снимок настроек на создание Activity (экран настроек — L4a); список обоев — один раз при старте. */
+    val saverSetup: SaverSetup by lazy {
+        SaverSetup(saverController, SaverConfig.from(settings), saverWallpapers, wallpaperDecoder)
+    }
+
+    /** Загрузка списка обоев (каталог и проверка файлов — на IO); вызывается при создании Activity. */
+    fun startSaver() {
+        scope.launch(Dispatchers.IO) {
+            val catalog = WallpaperCatalog(
+                dir = appContext.getExternalFilesDir(WALLPAPERS_DIR),
+                builtin = BUILTIN_WALLPAPERS,
+                validator = WallpaperValidator(BitmapBounds) { Log.w(TAG, it) },
+            )
+            saverWallpapers.value = catalog.load()
+        }
+    }
+
+    private companion object {
+        const val TAG = "Saver"
+        const val WALLPAPERS_DIR = "wallpapers"
+        val BUILTIN_WALLPAPERS = listOf(R.drawable.wall_builtin_1, R.drawable.wall_builtin_2, R.drawable.wall_builtin_3, R.drawable.wall_builtin_4)
     }
 }

@@ -26,4 +26,12 @@ apps-move
 apps-menu-pinned
 apps-menu-unpinned
 apps-menu-delete
+saver-dots
+saver-thin
+saver-mono
+saver-light
+saver-night
+saver-shift
+saver-show-now
+saver-own-walls
 l1-tokens-numerals-off

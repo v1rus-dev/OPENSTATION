@@ -1,6 +1,7 @@
 package com.openstation.launcher.catalog
 
 import android.os.Bundle
+import android.view.KeyEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
+import com.openstation.launcher.app.installKeyInterceptor
 import com.openstation.launcher.app.settings.SettingsStore
 import com.openstation.launcher.design.PaperSignalTheme
 
@@ -18,6 +20,8 @@ class CatalogActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val entry = CatalogEntries.find(intent.getStringExtra(EXTRA_ENTRY)) ?: CatalogEntries.all.first()
+        // Записи заставки: клавиши идут через роутер (как в MainActivity), иначе закрыть заставку в каталоге нельзя.
+        installKeyInterceptor { CatalogSaverKeys.router?.handle(it.keyCode, it.action == KeyEvent.ACTION_DOWN) == true }
         setContent { PaperSignalTheme(SettingsStore.create(this).signalDigits) { CatalogHost(entry) } }
     }
 

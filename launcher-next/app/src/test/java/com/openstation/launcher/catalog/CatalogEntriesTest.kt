@@ -51,4 +51,14 @@ class CatalogEntriesTest {
             ),
         )
     }
+
+    /** Записи заставки нужны матрице состояний (S-01…S-11). */
+    @Test fun saverEntriesExist() {
+        val ids = CatalogEntries.all.map { it.id }
+        assertTrue(
+            ids.containsAll(
+                listOf("saver-dots", "saver-thin", "saver-mono", "saver-light", "saver-night", "saver-shift", "saver-show-now", "saver-own-walls"),
+            ),
+        )
+    }
 }

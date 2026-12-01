@@ -22,6 +22,10 @@ import com.openstation.launcher.app.home.HomeStateHolder
 import com.openstation.launcher.app.nav.NavHost
 import com.openstation.launcher.app.nav.Screen
 import com.openstation.launcher.app.nav.ScreenStack
+import com.openstation.launcher.app.screensaver.SaverSetup
+import com.openstation.launcher.app.screensaver.ScreensaverHost
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.openstation.launcher.daemon.StationState
 import com.openstation.launcher.daemon.StationStatus
 import kotlinx.coroutines.Dispatchers
@@ -38,10 +42,11 @@ fun LauncherApp(
     home: HomeStateHolder = rememberIdleHome(),
     clock: ClockState = remember { ClockState() },
     apps: AppsStateHolder = rememberIdleApps(stack, gate),
+    saver: SaverSetup? = null,
 ) {
     val open: (Screen) -> Unit = remember(stack) { { stack.push(it) } }
     val launchApp: (String) -> Unit = remember(apps) { { pkg -> apps.open(pkg) } }
-    NavHost(
+    SaverFrame(saver, home, clock) { NavHost(
         stack = stack,
         screenContent = {
             when (it) {
@@ -57,7 +62,16 @@ fun LauncherApp(
                 else -> StubLayer(it, stack)
             }
         },
-    )
+    ) }
+}
+
+/** Заставка поверх приложения; без [saver] (тесты навигации) — только содержимое. */
+@Composable
+private fun SaverFrame(saver: SaverSetup?, home: HomeStateHolder, clock: ClockState, content: @Composable () -> Unit) {
+    if (saver == null) return content()
+    val homeState by home.state.collectAsState()
+    val wallpapers by saver.wallpapers.collectAsState()
+    ScreensaverHost(saver.controller, saver.config, wallpapers, saver.decoder, clock, homeState.weather, homeState.nowPlaying, content = content)
 }
 
 @Composable

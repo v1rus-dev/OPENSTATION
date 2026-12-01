@@ -18,6 +18,8 @@ object PaperFonts {
     )
 
     val manrope: FontFamily = variable(R.font.manrope, listOf(400, 500, 600, 700, 800))
+    /** Вес 300 для «тонких» часов заставки (ось `wght` переменного файла). */
+    val manropeLight: FontFamily = variable(R.font.manrope, listOf(300))
     val mono: FontFamily = variable(R.font.jetbrains_mono, listOf(500, 600, 700))
 
     // ROND = 0: прямоугольные точки, как в макете (Doto по умолчанию — ось округлости 0).
