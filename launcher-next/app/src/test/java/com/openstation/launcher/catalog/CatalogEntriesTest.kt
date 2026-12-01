@@ -19,4 +19,10 @@ class CatalogEntriesTest {
         assertEquals(ids.toSet().size, ids.size)
         assertTrue(ids.all { it.matches(Regex("[a-z0-9-]+")) })
     }
+
+    /** Записи диалогов нужны матрице состояний (D-04, D-05). */
+    @Test fun dialogEntriesExist() {
+        val ids = CatalogEntries.all.map { it.id }
+        assertTrue(ids.containsAll(listOf("dialog-normal", "dialog-hold-ready", "dialog-hold-progress")))
+    }
 }

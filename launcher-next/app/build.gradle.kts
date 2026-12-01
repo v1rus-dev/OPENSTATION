@@ -44,6 +44,13 @@ android {
 
     testOptions {
         unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            // Политика маршрутов демона — источник списка диалогов подтверждения (ConfirmDialogPolicyTest).
+            it.systemProperty(
+                "openstation.routePolicy",
+                rootProject.layout.projectDirectory.file("../docs/api/legacy-route-policy.json").asFile.absolutePath,
+            )
+        }
     }
 
     lint {

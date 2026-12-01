@@ -21,6 +21,9 @@ object CatalogEntries {
         add(CatalogEntry("l1-nav-home") { CatalogNavScreen(Screen.HOME) })
         add(CatalogEntry("l1-nav-placeholder") { CatalogNavScreen(Screen.SETTINGS) })
         add(CatalogEntry("l1-nav-menu-layer") { CatalogNavScreen(Screen.HOME, withMenu = true) })
+        add(CatalogEntry("dialog-normal") { PaperSignalTheme { CatalogDialog(catalogUninstall(), DIALOG_CANCEL) } })
+        add(CatalogEntry("dialog-hold-ready") { PaperSignalTheme { CatalogDialog(catalogMiscFlash(), DIALOG_CANCEL) } })
+        add(CatalogEntry("dialog-hold-progress") { PaperSignalTheme { CatalogDialog(catalogMiscFlash(), DIALOG_CONFIRM, holdProgress = 0.62f) } })
         add(CatalogEntry("l1-tokens-numerals-off") { PaperSignalTheme(signalNumerals = false) { CatalogNumerals() } })
     }
 

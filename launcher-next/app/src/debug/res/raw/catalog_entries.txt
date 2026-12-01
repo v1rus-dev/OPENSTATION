@@ -6,4 +6,7 @@ l1-focus-states
 l1-nav-home
 l1-nav-placeholder
 l1-nav-menu-layer
+dialog-normal
+dialog-hold-ready
+dialog-hold-progress
 l1-tokens-numerals-off
