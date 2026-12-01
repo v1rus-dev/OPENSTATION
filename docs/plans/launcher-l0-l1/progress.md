@@ -17,7 +17,7 @@
 - [x] T-7 — `DaemonClient`, `StationStateSource`, разбор UDP (AC-104) (2026-12-01): типизированные методы на все пути `daemon-contract.md`, кроме убранных/отложенных; сверка UDP и интервалов с контрактом; 61 тест `:daemon`
 - [x] T-8 — `SettingsStore` и перенос настроек (AC-105) (2026-12-01)
 - [x] T-9 — Сетевая политика, экспорт, разбор Intent, прокси (AC-143) (2026-12-01)
-- [ ] T-10 — Compose, `MainActivity`, каталог экранов (AC-106) — не раньше 2026-12-03
+- [x] T-10 — Compose, `MainActivity`, каталог экранов (AC-106) (2026-12-01; ограничение по дате снято владельцем): скриншоты каталога с Mi Box 4 — `docs/plans/tv-launcher-rewrite/shots/{l0,l1}/`
 - [ ] Скриншоты каталога L0 переданы владельцу (AC-106)
 - [ ] Quality gate L0 (`/finalize`)
 
@@ -27,14 +27,14 @@
 - [ ] Утверждение владельцем (дата, формулировка)
 
 ### L1 — оболочка
-- [ ] T-11 — Дизайн-система (AC-107, AC-108, AC-113 контраст)
-- [ ] T-12 — Фокус, навигация, стек экранов (AC-109)
+- [x] T-11 — Дизайн-система (AC-107, AC-108, AC-113 контраст) (2026-12-01)
+- [x] T-12 — Фокус, навигация, стек экранов (AC-109) (2026-12-01); длинное OK на устройстве не проверено (adb не умеет удержание), покрыто тестами
 - [ ] T-13 — Диалоги подтверждения, `ConfirmDialogPolicy` (AC-145)
 - [ ] T-14 — Главный экран, метрика рекомпозиций (AC-110)
 - [ ] T-15 — Приложения (AC-111)
 - [ ] T-16 — Заставка и обои (AC-112)
 - [ ] T-17 — Тексты, доступность, скриншоты фазы (AC-113, AC-106)
-- [ ] T-18 — Ранняя проверка на устройстве (AC-144)
+- [~] T-18 — Ранняя проверка на устройстве (AC-144) — ЧАСТИЧНО (2026-12-01): замер Compose-оболочки на заглушках (главный/приложения T-14/T-15 ещё не написаны); итог — `docs/plans/tv-launcher-rewrite/early-check.md`; повторить после T-17
 - [ ] Quality gate L1 (`/finalize`)
 - [ ] Acceptance gate (`test-runner`)
 
@@ -73,3 +73,14 @@
 - T-9: R8 release упал на `androidx.annotation.VisibleForTesting` из kotlinx-coroutines-android, как только `:app` начал ссылаться на `:daemon` (раньше класс не был достижим) — добавлено `-dontwarn androidx.annotation.VisibleForTesting` в `proguard-rules.pro`; release с временным ключом собран, `check_dex` и подпись зелёные.
 - ASSUMPTION: «три `activity-alias`» (AC-143) прочитано как два (`.YandexMusicActivity`, `.RemoteSetupActivity`) — `.MarketActivity` снят решением владельца (AC-129), AC-141 перечисляет два — вернуть алиас маркета: добавить в манифест и `EXPECTED_EXPORTED` в `check_manifest.py`.
 - ASSUMPTION: `network_security_config.xml` в `:daemon` вместо `:app` — иначе нарушается grep AC-103 — перенести в `:app` и добавить файл в исключения `scan_literals`.
+- Dependency: androidx.compose:compose-bom:2026.11.01 (`ui`, `foundation`, `runtime`, `animation` 1.13.0; `api` в `:design`, BOM в `:app`) — role: UI. latest stable: 2026.11.01 (maven-mcp 2026-12-01); advisories: нет (OSV). API: проверено компиляцией, `-Werror`-уровневых deprecated нет; `createComposeRule` → v2 (старый помечен deprecated), `focusProperties.exit` → `onExit`.
+- Dependency: androidx.activity:activity-compose:1.13.0 — role: `setContent`, `BackHandler`. latest stable: 1.13.0; advisories: нет.
+- Dependency (testImplementation): org.robolectric:robolectric:4.18.1 (latest stable, advisories: нет), androidx.compose.ui:ui-test-junit4 (BOM, 1.13.0), androidx.test:core:1.7.0 (latest stable, advisories: нет); `debugImplementation` androidx.compose.ui:ui-test-manifest (BOM) — role: Compose UI-тесты на JVM (Robolectric SDK 35: `src/test/resources/robolectric.properties`). Явное требование владельца в задаче 2026-12-01; в APK не попадают.
+- Dependency: androidx.tv:tv-material:1.1.0 — НЕ добавлена: спайк T-12 (исходники 1.1.0): `Surface` вызывает `onLongClick` по первому автоповтору клавиши (`repeatCount == 1`, время задаёт система), а не по таймеру 460 мс (AC-109); свой `tvFocusable` на `foundation`.
+- T-10/T-11/T-12 (2026-12-01): Compose в `:design` (`api`) и `:app`; `check_modules.py` подтверждает отсутствие Compose в `:player`/`:daemon`/`:player-api`. `MainActivity` — `ComponentActivity`; экран выбирается `IntentRouter` по имени компонента, на устройстве проверено: для `am start -n .../.YandexMusicActivity` и `.RemoteSetupActivity` в `intent.component.className` приходит имя алиаса (открылись `screen-yandex-music`/`screen-remote-setup`) — открытый вопрос T-9 закрыт. `CatalogActivity` на Mi Box запускается без root: `adb shell run-as com.openstation.launcher am start --user 0 -n .../.catalog.CatalogActivity --es entry <id>` (без `--user 0` — `INTERACT_ACROSS_USERS_FULL`); `shots.py --mode run-as`. Реакция на клавиши на Mi Box (debug) — до нескольких секунд: `walk.py` ждёт ожидаемое состояние до 8 с (`--timeout`). Длинное OK через adb не воспроизвести (`input keyevent --longpress` шлёт DOWN/повтор/UP подряд, быстрее 460 мс) — маршрут `needs_hold` пропускается, поведение закрыто `LongPressDetectorTest` и Compose UI-тестом. Фокус-ловушка слоя: `focusProperties { onExit = { cancelFocusChange() } }` должна стоять ДО `focusGroup()` в цепочке модификаторов. Compose-библиотеки добавляют экспортированный `androidx.profileinstaller.ProfileInstallReceiver` — убран `tools:node="remove"` (нарушал список AC-143; профиль ставится при старте без него). Шрифты — переменные TTF Google Fonts (Manrope, JetBrains Mono, Doto с осью ROND=0), 790 КБ в APK. Тесты: `:design` 36 (с T-12), `:app` по `app/build/test-results`.
+- ASSUMPTION: «Signal · точечные цифры» по умолчанию ВКЛ (`SettingsStore.signalDigits` = true; было false в T-8) — AC-107/extraction §1.7: по умолчанию вкл — вернуть: поменять умолчание и тест.
+- ASSUMPTION: токены кнопок/отступов взяты из актуальных tv.css/tv2.css Open Design (после правок владельца: пилюля 80/64/56, меню-пункт 80, диалог 1040 ширина, отступы диалога 48/56/56, карточки 24–32), а не из extraction §1.4 — макеты утверждены 2026-12-01 — сверить `Tokens.kt`.
+- ASSUMPTION: типографская шкала сохраняет ступени макета 26/30/34 (extraction предлагал нормализацию) — «переноси точно» — свести в `PaperTypography`.
+- ASSUMPTION: добавлен `Screen`-набор HOME/APPS/MUSIC/TIMERS/SETTINGS/YANDEX_MUSIC/REMOTE_SETUP на заглушках «Появится позже» — для проверки навигации до T-14/T-15; заменить реальными экранами.
+- ASSUMPTION: каталог запускается на Mi Box через `run-as` (os28 не поднимался) — владелец разрешил adb на Mi Box; `--mode root` для эмулятора остаётся в `shots.py`.
+- ASSUMPTION: T-18 выполнен до T-14/T-15/T-17 по прямому поручению владельца, на заглушках; вердикт AC-144 по настоящим экранам не выносится — повторить после T-17.
