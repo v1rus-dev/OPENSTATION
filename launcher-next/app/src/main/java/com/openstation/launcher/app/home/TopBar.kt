@@ -31,7 +31,7 @@ import kotlin.math.abs
 fun TopBar(clock: ClockState, weather: WeatherInfo?, status: StatusInfo, banner: HomeBanner?, compact: Boolean) {
     val t = PaperSignalTheme
     Row(
-        Modifier.fillMaxWidth().height((if (compact) 150f else 170f).fpx),
+        Modifier.fillMaxWidth().height((if (compact) 150f else 200f).fpx),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

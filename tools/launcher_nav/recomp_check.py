@@ -123,6 +123,8 @@ def main(argv=None):
     p.add_argument("--pause", type=float, default=1.5, help="пауза после клавиши, с (Mi Box реагирует медленно)")
     a = p.parse_args(argv)
 
+    # Счётчики пробы живут в процессе: без остановки пакета baseline включает всё накопленное и дельта врёт.
+    adb(a.serial, "shell", "am", "force-stop", "com.openstation.launcher")
     adb(a.serial, "logcat", "-c")
     if a.mode == "root":
         adb(a.serial, "root")

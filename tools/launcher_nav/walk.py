@@ -81,7 +81,8 @@ def wait_expect(serial, expect, timeout_s, poll_s=0.7):
     while True:
         try:
             errors = check_expect(dump(serial), expect)
-        except ET.ParseError:
+        except (ET.ParseError, subprocess.CalledProcessError):
+            # uiautomator на Mi Box иногда убивается (rc 137) или отдаёт пустой корень — повтор до таймаута.
             errors = ["пустой dump"]
         if not errors or time.monotonic() >= deadline:
             return errors
@@ -105,6 +106,9 @@ def main(argv=None):
         if route.get("needs_hold") and not a.with_hold:
             print("skip %s (нужно удержание клавиши, см. routes.json)" % route["name"])
             continue
+        # Каждый маршрут начинается с чистого главного: сбой предыдущего не должен тянуть за собой остальные.
+        adb(a.serial, "shell", "am", "start", "-W", "-f", "0x10008000", "-n", "com.openstation.launcher/.MainActivity")
+        time.sleep(4)
         for i, step in enumerate(route["steps"], 1):
             cmd = key_command(step)
             if cmd:

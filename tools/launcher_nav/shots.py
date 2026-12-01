@@ -44,7 +44,9 @@ def phase_entries(ids, phase):
 
 def start_args(entry, mode):
     """Аргументы `adb shell` для запуска записи."""
-    am = ["am", "start", "-W", "-n", COMPONENT, "--es", "entry", entry]
+    # -f NEW_TASK|CLEAR_TASK: без него запущенная CatalogActivity получает intent как onNewIntent и экран не меняется
+    # (проверено на Mi Box 4: все кадры оказывались одинаковыми).
+    am = ["am", "start", "-W", "-f", "0x10008000", "-n", COMPONENT, "--es", "entry", entry]
     if mode == "root":
         return am
     if mode == "run-as":
@@ -64,9 +66,12 @@ def main(argv=None):
     p.add_argument("--serial", help="adb -s")
     p.add_argument("--mode", choices=["root", "run-as"], default="root")
     p.add_argument("--out", help="каталог PNG (по умолчанию docs/plans/tv-launcher-rewrite/shots/<phase>)")
+    p.add_argument("--entries", help="id записей через запятую (вместо выбора по фазе; --phase всё равно нужен для каталога вывода)")
     p.add_argument("--settle", type=float, default=4.0, help="пауза после запуска, с")
     a = p.parse_args(argv)
     ids = phase_entries(parse_entries(ENTRIES.read_text(encoding="utf-8")), a.phase)
+    if a.entries:
+        ids = a.entries.split(",")
     if not ids:
         print("нет записей для фазы " + a.phase, file=sys.stderr)
         return 1
@@ -76,6 +81,8 @@ def main(argv=None):
         adb(a.serial, "root")
         adb(a.serial, "wait-for-device")
     for entry in ids:
+        # Экран ТВ мог уйти в заставку системы (dream): будим, иначе screencap снимает не лаунчер.
+        adb(a.serial, "shell", "input", "keyevent", "KEYCODE_WAKEUP")
         res = adb(a.serial, "shell", *start_args(entry, a.mode))
         if "Error" in res:
             print("запуск %s: %s" % (entry, res.strip()), file=sys.stderr)
