@@ -26,6 +26,38 @@ class SettingsStoreTest {
         assertEquals(60, store.screensaverIdleMinutes)
     }
 
+    @Test fun screensaverTimerIncludesOneMinute() {
+        assertEquals(listOf(0, 1, 5, 10, 15, 30, 60), SettingsStore.SCREENSAVER_OPTIONS)
+        store.screensaverIdleMinutes = 1
+        assertEquals(1, store.screensaverIdleMinutes)
+    }
+
+    @Test fun saverDefaultsAndRoundTrip() {
+        assertEquals("Dots", store.saverClockStyle)
+        assertEquals("BottomLeft", store.saverClockPosition)
+        assertTrue(store.saverShowDate && store.saverShowWeather && store.saverShowNowPlaying && store.saverNightDim)
+        assertEquals(300, store.saverSlideshowSeconds)
+        store.saverClockStyle = "Mono"; store.saverClockPosition = "Center"
+        store.saverShowDate = false; store.saverNightDim = false; store.saverSlideshowSeconds = 30
+        val again = SettingsStore(prefs)
+        assertEquals("Mono", again.saverClockStyle); assertEquals("Center", again.saverClockPosition)
+        assertFalse(again.saverShowDate); assertFalse(again.saverNightDim); assertEquals(30, again.saverSlideshowSeconds)
+    }
+
+    @Test fun saverSlideshowAcceptsOnlyKnownPeriods() {
+        SettingsStore.SLIDESHOW_OPTIONS.forEach { store.saverSlideshowSeconds = it; assertEquals(it, store.saverSlideshowSeconds) }
+        try { store.saverSlideshowSeconds = 45; throw AssertionError("ожидалось исключение") } catch (_: IllegalArgumentException) {}
+        prefs.data[SettingsKeys.SAVER_SLIDESHOW_SECONDS] = 45
+        assertEquals(300, store.saverSlideshowSeconds)
+    }
+
+    @Test fun saverConfigFallsBackOnUnknownEnumNames() {
+        store.saverClockStyle = "Gone"; store.saverClockPosition = "Nowhere"
+        val c = com.openstation.launcher.app.screensaver.SaverConfig.from(store)
+        assertEquals(com.openstation.launcher.app.screensaver.ClockStyle.Dots, c.style)
+        assertEquals(com.openstation.launcher.app.screensaver.ClockPosition.BottomLeft, c.position)
+    }
+
     @Test fun corruptStoredTimerFallsBackToDefault() {
         prefs.data[SettingsKeys.SCREENSAVER_IDLE_MINUTES] = 7
         assertEquals(5, store.screensaverIdleMinutes)

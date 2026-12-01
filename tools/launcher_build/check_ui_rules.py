@@ -2,6 +2,7 @@
 """Правила UI (AC-107, AC-108): запрещённые конструкции в исходниках launcher-next.
 
 - В `launcher-next/app/src` нет `Color(0x…)` и числовых `.sp` (цвета и размеры шрифта — только в `:design`).
+- Встроенных обоев заставки `app/src/main/res/drawable-nodpi/wall_builtin_*.webp` не меньше 4, каждый ≤ 400 КБ (AC-112).
 - В `app` и `design` нет `blur(`, `RenderEffect`, `shadow(`, `elevation` (глубина — сменой тона).
 Комментарии (`//`, `/* */`, KDoc) не проверяются: правило касается кода.
 """
@@ -53,8 +54,24 @@ def scan_repo(next_root=NEXT):
     return problems
 
 
+MIN_BUILTIN_WALLPAPERS = 4
+MAX_WALLPAPER_BYTES = 400 * 1024
+
+
+def scan_wallpapers(next_root=NEXT):
+    """Проблемы встроенных обоев: меньше четырёх файлов или файл тяжелее 400 КБ."""
+    files = sorted((next_root / "app/src/main/res/drawable-nodpi").glob("wall_builtin_*.webp"))
+    problems = []
+    if len(files) < MIN_BUILTIN_WALLPAPERS:
+        problems.append("встроенных обоев %d, нужно не меньше %d" % (len(files), MIN_BUILTIN_WALLPAPERS))
+    for f in files:
+        if f.stat().st_size > MAX_WALLPAPER_BYTES:
+            problems.append("%s: %d Б > %d Б" % (f.name, f.stat().st_size, MAX_WALLPAPER_BYTES))
+    return problems
+
+
 def main(argv=None):
-    problems = scan_repo()
+    problems = scan_repo() + scan_wallpapers()
     for p in problems:
         print(p, file=sys.stderr)
     if problems:

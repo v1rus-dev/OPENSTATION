@@ -31,6 +31,22 @@ class CheckUiRulesTest(unittest.TestCase):
     def test_repository_is_clean(self):
         self.assertEqual(r.scan_repo(), [])
 
+    def test_builtin_wallpapers_ok_in_repository(self):
+        self.assertEqual(r.scan_wallpapers(), [])
+
+    def test_wallpapers_too_few_and_too_heavy(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            res = root / "app/src/main/res/drawable-nodpi"
+            res.mkdir(parents=True)
+            for i in range(3):
+                (res / ("wall_builtin_%d.webp" % i)).write_bytes(b"x")
+            self.assertEqual(len(r.scan_wallpapers(root)), 1)
+            (res / "wall_builtin_9.webp").write_bytes(b"x" * (r.MAX_WALLPAPER_BYTES + 1))
+            self.assertEqual(len(r.scan_wallpapers(root)), 1)  # теперь четыре файла, но один тяжёлый
+
 
 if __name__ == "__main__":
     unittest.main()

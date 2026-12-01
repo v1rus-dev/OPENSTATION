@@ -10,6 +10,15 @@ object SettingsKeys {
     /** Таймер заставки, минуты: 0 — выключена; допустимые значения — [SettingsStore.SCREENSAVER_OPTIONS]. */
     const val SCREENSAVER_IDLE_MINUTES = "screensaver_idle_minutes"
 
+    /** Заставка (AC-112): стиль и положение часов, слои, ночное затемнение, период слайд-шоу. Новое в `next`. */
+    const val SAVER_CLOCK_STYLE = "saver_clock_style"
+    const val SAVER_CLOCK_POSITION = "saver_clock_position"
+    const val SAVER_SHOW_DATE = "saver_show_date"
+    const val SAVER_SHOW_WEATHER = "saver_show_weather"
+    const val SAVER_SHOW_NOW_PLAYING = "saver_show_now_playing"
+    const val SAVER_NIGHT_DIM = "saver_night_dim"
+    const val SAVER_SLIDESHOW_SECONDS = "saver_slideshow_seconds"
+
     /** Переключатель «Signal · точечные цифры» (AC-107). */
     const val SIGNAL_DIGITS = "signal_digits"
 
