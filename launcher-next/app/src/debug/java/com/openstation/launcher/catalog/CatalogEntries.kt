@@ -33,6 +33,14 @@ object CatalogEntries {
         add(CatalogEntry("home-clock-fast") { CatalogHome(HomeScenario.ClockFast) })
         add(CatalogEntry("home-smart-rows") { CatalogHome(HomeScenario.SmartRows) })
         add(CatalogEntry("home-banner") { CatalogHome(HomeScenario.Banner) })
+        add(CatalogEntry("apps-grid") { CatalogApps(AppsScenario.Grid) })
+        add(CatalogEntry("apps-loading") { CatalogApps(AppsScenario.Loading) })
+        add(CatalogEntry("apps-empty") { CatalogApps(AppsScenario.Empty) })
+        add(CatalogEntry("apps-error") { CatalogApps(AppsScenario.Error) })
+        add(CatalogEntry("apps-move") { CatalogApps(AppsScenario.Move) })
+        add(CatalogEntry("apps-menu-pinned") { CatalogApps(AppsScenario.MenuPinned) })
+        add(CatalogEntry("apps-menu-unpinned") { CatalogApps(AppsScenario.MenuUnpinned) })
+        add(CatalogEntry("apps-menu-delete") { CatalogApps(AppsScenario.MenuDelete) })
         add(CatalogEntry("l1-tokens-numerals-off") { PaperSignalTheme(signalNumerals = false) { CatalogNumerals() } })
     }
 

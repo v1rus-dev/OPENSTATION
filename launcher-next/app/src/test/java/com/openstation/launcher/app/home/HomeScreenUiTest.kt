@@ -155,7 +155,9 @@ class HomeScreenUiTest {
             rule.onNodeWithTag(tag).requestFocus(); rule.waitForIdle()
             key(Key.DirectionCenter); rule.waitForIdle()
             assertEquals(screen, stack.state.value.top.screen)
-            rule.onNodeWithText("Появится позже").assertIsDisplayed()
+            // «Приложения» — настоящий экран (T-15), остальные — заглушки до своих задач.
+            if (screen == Screen.APPS) rule.onNodeWithTag(Screen.APPS.tag).assertIsDisplayed()
+            else rule.onNodeWithText("Появится позже").assertIsDisplayed()
             back(); rule.waitForIdle()
             focused(tag) // H-10: возврат на ту же плитку
         }

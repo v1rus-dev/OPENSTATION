@@ -156,6 +156,10 @@ class DaemonClient(
     /** Список установленных приложений для ассистента: массив `{package, label, leanback}`. */
     suspend fun appsCache(apps: JSONArray) = request("POST", "/api/apps/cache", apps.toString(), endpoints.maxResponseBytes, CallTimeouts.FAST)
 
+    /** Удаление приложения демоном (`pm uninstall`); вызывать только после подтверждения пользователя (AC-145). */
+    suspend fun appsUninstall(packageName: String) =
+        post("/api/apps/uninstall", JSONObject().put("package", packageName), timeouts = CallTimeouts.UNINSTALL)
+
     suspend fun saveAlarms(alarms: JSONArray) = post("/api/alarms", JSONObject().put("alarms", alarms), timeouts = CallTimeouts.FAST)
 
     suspend fun stopAlarm() = post("/api/alarms/stop", timeouts = CallTimeouts.FAST)
@@ -282,13 +286,12 @@ class DaemonClient(
 
         /**
          * Пары «метод путь» контракта, у которых нет метода: функции убраны спецификацией («Убранные функции») либо
-         * отложены (маркет, AC-129; WebView Spotify). `DaemonContractCoverageTest` сверяет их с контрактом.
+         * отложены (установка из маркета, AC-129; WebView Spotify). `DaemonContractCoverageTest` сверяет их с контрактом.
          */
         val EXCLUDED_PATHS = setOf(
             "POST /api/assistant/update_announcement",
             "POST /api/system/startup_show",
             "POST /api/apps/install_path",
-            "POST /api/apps/uninstall",
             "GET /spotify.html",
         )
 

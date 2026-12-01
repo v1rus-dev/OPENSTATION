@@ -22,6 +22,12 @@ object SettingsKeys {
     /** Порядок приложений: JSON-массив пакетов. */
     const val APP_ORDER = "app_order"
 
+    /** Закреплённые на главном: JSON-массив пакетов в порядке закрепления (новое в `next`, из `launcher/` не переносится). */
+    const val PINNED_APPS = "pinned_apps"
+
+    /** Время последнего запуска из лаунчера: JSON-объект «пакет → мс» (новое в `next`). */
+    const val APP_LAST_USED = "app_last_used"
+
     /** Запомненный BLE-пульт (AC-130): MAC и имя. */
     const val REMOTE_MAC = "yndx_remote_mac"
     const val REMOTE_NAME = "yndx_remote_name"

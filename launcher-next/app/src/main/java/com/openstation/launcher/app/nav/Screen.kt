@@ -1,5 +1,6 @@
 package com.openstation.launcher.app.nav
 
+import com.openstation.launcher.app.apps.AppsKeys
 import com.openstation.launcher.app.home.HomeKeys
 
 /**
@@ -8,7 +9,7 @@ import com.openstation.launcher.app.home.HomeKeys
  */
 enum class Screen(val tag: String, val initialFocusKey: String) {
     HOME("screen-home", HomeKeys.ALICE),
-    APPS("screen-apps", "back"),
+    APPS("screen-apps", AppsKeys.INITIAL),
     MUSIC("screen-music", "back"),
     TIMERS("screen-timers", "back"),
     SETTINGS("screen-settings", "back"),

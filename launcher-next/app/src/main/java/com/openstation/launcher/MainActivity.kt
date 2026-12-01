@@ -19,7 +19,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         container.screenStack.openByAlias(IntentRouter.route(intent))
-        setContent { PaperSignalTheme(container.settings.signalDigits) { LauncherApp(container.screenStack, home = container.home) } }
+        container.startApps()
+        setContent {
+            PaperSignalTheme(container.settings.signalDigits) {
+                LauncherApp(container.screenStack, gate = container.gate, home = container.home, apps = container.apps)
+            }
+        }
     }
 
     override fun onStart() {

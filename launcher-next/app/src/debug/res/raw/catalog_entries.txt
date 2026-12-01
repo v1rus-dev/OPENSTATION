@@ -18,4 +18,12 @@ home-no-apps
 home-clock-fast
 home-smart-rows
 home-banner
+apps-grid
+apps-loading
+apps-empty
+apps-error
+apps-move
+apps-menu-pinned
+apps-menu-unpinned
+apps-menu-delete
 l1-tokens-numerals-off

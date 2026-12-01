@@ -42,6 +42,25 @@ class SettingsStore(private val prefs: SharedPreferences) {
         get() = AppOrderCodec.decode(prefs.getString(SettingsKeys.APP_ORDER, null))
         set(value) { prefs.edit().putString(SettingsKeys.APP_ORDER, AppOrderCodec.encode(value)).apply() }
 
+    /** Закреплённые на главном (порядок закрепления). */
+    var pinnedApps: List<String>
+        get() = AppOrderCodec.decode(prefs.getString(SettingsKeys.PINNED_APPS, null))
+        set(value) { prefs.edit().putString(SettingsKeys.PINNED_APPS, AppOrderCodec.encode(value)).apply() }
+
+    /** Последний запуск приложений из лаунчера: пакет → мс (ряд «Приложения» главного, AC-110). */
+    var appLastUsed: Map<String, Long>
+        get() = try {
+            val o = org.json.JSONObject(prefs.getString(SettingsKeys.APP_LAST_USED, null) ?: "{}")
+            o.keys().asSequence().associateWith { o.optLong(it) }
+        } catch (_: org.json.JSONException) {
+            emptyMap()
+        }
+        set(value) {
+            val o = org.json.JSONObject()
+            value.forEach { (k, v) -> o.put(k, v) }
+            prefs.edit().putString(SettingsKeys.APP_LAST_USED, o.toString()).apply()
+        }
+
     /** Запомненный BLE-пульт: MAC и имя либо `null`. */
     val rememberedRemote: Pair<String, String?>?
         get() = prefs.getString(SettingsKeys.REMOTE_MAC, null)?.takeIf { it.isNotBlank() }

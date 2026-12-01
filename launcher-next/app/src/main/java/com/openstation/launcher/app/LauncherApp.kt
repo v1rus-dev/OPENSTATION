@@ -3,6 +3,14 @@ package com.openstation.launcher.app
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import com.openstation.launcher.app.apps.AppMenu
+import com.openstation.launcher.app.apps.AppsKeys
+import com.openstation.launcher.app.apps.AppsPlatform
+import com.openstation.launcher.app.apps.AppsRepository
+import com.openstation.launcher.app.apps.AppsScreen
+import com.openstation.launcher.app.apps.AppsStateHolder
+import com.openstation.launcher.app.apps.InstalledAppsSource
+import com.openstation.launcher.app.apps.AppsPrefs
 import com.openstation.launcher.app.confirm.ConfirmGate
 import com.openstation.launcher.app.confirm.ConfirmLayer
 import com.openstation.launcher.app.home.ClockState
@@ -16,6 +24,7 @@ import com.openstation.launcher.app.nav.Screen
 import com.openstation.launcher.app.nav.ScreenStack
 import com.openstation.launcher.daemon.StationState
 import com.openstation.launcher.daemon.StationStatus
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -28,12 +37,26 @@ fun LauncherApp(
     gate: ConfirmGate = remember(stack) { ConfirmGate(stack) },
     home: HomeStateHolder = rememberIdleHome(),
     clock: ClockState = remember { ClockState() },
+    apps: AppsStateHolder = rememberIdleApps(stack, gate),
 ) {
     val open: (Screen) -> Unit = remember(stack) { { stack.push(it) } }
+    val launchApp: (String) -> Unit = remember(apps) { { pkg -> apps.open(pkg) } }
     NavHost(
         stack = stack,
-        screenContent = { if (it == Screen.HOME) HomeScreen(home, clock, open) else StubScreen(it, stack) },
-        layerContent = { if (it.id == ConfirmGate.LAYER_ID) ConfirmLayer(gate) else StubLayer(it, stack) },
+        screenContent = {
+            when (it) {
+                Screen.HOME -> HomeScreen(home, clock, open, onLaunchApp = launchApp)
+                Screen.APPS -> AppsScreen(apps, stack)
+                else -> StubScreen(it, stack)
+            }
+        },
+        layerContent = {
+            when (it.id) {
+                ConfirmGate.LAYER_ID -> ConfirmLayer(gate)
+                AppsKeys.MENU_LAYER -> AppMenu(apps, stack)
+                else -> StubLayer(it, stack)
+            }
+        },
     )
 }
 
@@ -45,5 +68,26 @@ private fun rememberIdleHome(): HomeStateHolder {
             scope, MutableStateFlow(StationState.Connected(StationStatus())),
             FixedNowPlayingSource(), FixedHomeAppsSource(), FixedWeatherSource(), assist = {},
         )
+    }
+}
+
+/** Держатель «Приложений» с пустым источником (тесты навигации и записи каталога без своих данных): состояние «Приложений нет». */
+@Composable
+private fun rememberIdleApps(stack: ScreenStack, gate: ConfirmGate): AppsStateHolder {
+    val scope = rememberCoroutineScope()
+    return remember(scope, stack, gate) {
+        val prefs = object : AppsPrefs {
+            override var hiddenApps: Set<String> = emptySet()
+            override var appOrder: List<String> = emptyList()
+            override var pinnedApps: List<String> = emptyList()
+            override var lastUsed: Map<String, Long> = emptyMap()
+        }
+        val repo = AppsRepository(scope, Dispatchers.Default, InstalledAppsSource { emptyList() }, prefs, cacheSync = {}, launcherPackage = "")
+        val platform = object : AppsPlatform {
+            override fun launch(pkg: String) = false
+            override fun showDetails(pkg: String) = false
+        }
+        AppsStateHolder(scope, repo, gate, uninstall = { com.openstation.launcher.daemon.DaemonResult.Ok(Unit) }, platform = platform, io = Dispatchers.Default)
+            .also { it.start() }
     }
 }

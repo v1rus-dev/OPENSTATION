@@ -38,4 +38,17 @@ class CatalogEntriesTest {
             ),
         )
     }
+
+    /** Записи «Приложений» нужны матрице состояний (A-01…A-09). */
+    @Test fun appsEntriesExist() {
+        val ids = CatalogEntries.all.map { it.id }
+        assertTrue(
+            ids.containsAll(
+                listOf(
+                    "apps-grid", "apps-loading", "apps-empty", "apps-error", "apps-move",
+                    "apps-menu-pinned", "apps-menu-unpinned", "apps-menu-delete",
+                ),
+            ),
+        )
+    }
 }

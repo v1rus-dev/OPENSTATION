@@ -1,8 +1,17 @@
 package com.openstation.launcher.app
 
 import android.content.Context
+import android.graphics.drawable.BitmapDrawable
 import com.openstation.launcher.app.home.DaemonWeatherSource
-import com.openstation.launcher.app.home.FixedHomeAppsSource
+import com.openstation.launcher.app.apps.AndroidAppsPlatform
+import com.openstation.launcher.app.apps.AppsRepository
+import com.openstation.launcher.app.apps.AppsStateHolder
+import com.openstation.launcher.app.apps.IconCache
+import com.openstation.launcher.app.apps.PackageEventsReceiver
+import com.openstation.launcher.app.apps.PackageManagerAppsSource
+import com.openstation.launcher.app.apps.SettingsAppsPrefs
+import com.openstation.launcher.app.apps.packageIconLoader
+import com.openstation.launcher.app.confirm.ConfirmGate
 import com.openstation.launcher.app.home.FixedNowPlayingSource
 import com.openstation.launcher.app.home.HomeStateHolder
 import com.openstation.launcher.app.home.WifiStatusSource
@@ -33,14 +42,54 @@ class AppContainer(context: Context) {
     /** Опрос `/api/status`; запускается и останавливается Activity (`onStart`/`onStop`). */
     val stationSource: StationStateSource by lazy { StationStateSource(daemon, scope) }
 
-    /** Главный экран (T-14). Приложения и трек — пустые источники до T-15 и L3. */
+    /** Шлюз подтверждения (AC-145): диалог слоем поверх стека экранов. */
+    val gate: ConfirmGate by lazy { ConfirmGate(screenStack) }
+
+    /**
+     * Список приложений (T-15): опрос системы, значки (LRU размера плитки 88 fpx), закрепление/скрытие/порядок и
+     * `POST /api/apps/cache`; источник ряда «Приложения» главного. Значки и опрос — на `Dispatchers.IO`.
+     */
+    val appsRepository: AppsRepository by lazy {
+        val tilePx = (appContext.resources.displayMetrics.widthPixels * 88f / 1920f).toInt().coerceAtLeast(1)
+        AppsRepository(
+            scope = scope,
+            io = Dispatchers.IO,
+            source = PackageManagerAppsSource(appContext.packageManager),
+            prefs = SettingsAppsPrefs(settings),
+            cacheSync = { daemon.appsCache(it) },
+            launcherPackage = appContext.packageName,
+            icons = IconCache(maxEntries = 64, load = packageIconLoader(appContext, tilePx)),
+            homeIcon = { BitmapDrawable(appContext.resources, it) },
+        )
+    }
+
+    val apps: AppsStateHolder by lazy {
+        AppsStateHolder(
+            scope = scope, repo = appsRepository, gate = gate,
+            uninstall = { daemon.appsUninstall(it) },
+            platform = AndroidAppsPlatform(appContext), io = Dispatchers.IO,
+        )
+    }
+
+    private var appsStarted = false
+    private val packageEvents by lazy { PackageEventsReceiver { appsRepository.onPackageEvent() } }
+
+    /** Подписка на события пакетов и первая загрузка списка; вызывается один раз при создании Activity. */
+    fun startApps() {
+        if (appsStarted) return
+        appsStarted = true
+        packageEvents.register(appContext)
+        appsRepository.refresh()
+    }
+
+    /** Главный экран (T-14). Трек — пустой источник до L3; приложения — [appsRepository]. */
     val home: HomeStateHolder by lazy {
         val assist = AssistButtonAction(daemon)
         HomeStateHolder(
             scope = scope,
             station = stationSource.state,
             nowPlaying = FixedNowPlayingSource(),
-            apps = FixedHomeAppsSource(),
+            apps = appsRepository,
             weather = DaemonWeatherSource(daemon, scope),
             wifi = WifiStatusSource(appContext).connected,
             assist = { assist.run() },

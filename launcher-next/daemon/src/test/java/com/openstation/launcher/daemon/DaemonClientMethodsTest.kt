@@ -72,6 +72,7 @@ class DaemonClientMethodsTest {
         Case("appsCache", "POST", "/api/apps/cache", """[{"package":"a.b","label":"A","leanback":true}]""") {
             appsCache(JSONArray().put(JSONObject().put("package", "a.b").put("label", "A").put("leanback", true)))
         },
+        Case("appsUninstall", "POST", "/api/apps/uninstall", """{"package":"a.b"}""") { appsUninstall("a.b") },
         Case("saveAlarms", "POST", "/api/alarms", """{"alarms":[]}""") { saveAlarms(JSONArray()) },
         Case("stopAlarm", "POST", "/api/alarms/stop", "{}") { stopAlarm() },
         Case("snoozeAlarm", "POST", "/api/alarms/snooze", """{"minutes":5}""") { snoozeAlarm(5) },

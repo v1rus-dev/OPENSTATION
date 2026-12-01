@@ -16,10 +16,7 @@
    "name": "music-and-back",
    "steps": [
     {
-     "key": "DPAD_DOWN",
-     "expect": {
-      "focus": "apps.all"
-     }
+     "key": "DPAD_DOWN"
     },
     {
      "key": "DPAD_DOWN",
@@ -61,8 +58,7 @@
     {
      "key": "DPAD_CENTER",
      "expect": {
-      "screen": "screen-apps",
-      "focus": "back"
+      "screen": "screen-apps"
      }
     },
     {
@@ -156,6 +152,315 @@
      "expect": {
       "screen": "screen-settings",
       "focus": "back"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "apps",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home",
+      "focus": "quick.apps"
+     }
+    }
+   ]
+  },
+  {
+   "name": "apps-pin-first",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.menu.pin"
+     }
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "apps-menu-delete",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.menu.delete"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "apps-menu-about",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.menu.about"
+     }
+    },
+    {
+     "key": "DPAD_CENTER"
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "apps-menu-hide",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.menu.hide"
+     }
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
+     }
+    }
+   ],
+   "needs_hold": true
+  },
+  {
+   "name": "apps-move",
+   "steps": [
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "longpress": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-apps",
+      "focus": "layer.initial"
+     }
+    },
+    {
+     "key": "DPAD_DOWN"
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.menu.move"
+     }
+    },
+    {
+     "key": "DPAD_CENTER"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-apps"
+     }
+    },
+    {
+     "key": "BACK",
+     "expect": {
+      "screen": "screen-home"
      }
     }
    ],

@@ -56,6 +56,8 @@ class CallTimeouts(val connectMs: Int, val readMs: Int) {
         val WEATHER = CallTimeouts(2_500, 3_500)
         /** Общий `httpPostJson` мастера настройки. */
         val WIZARD = CallTimeouts(2_000, 4_000)
+        /** `apps/uninstall`: демон ждёт `pm uninstall` до 45 с (`MarketInstaller.kt:313`). */
+        val UNINSTALL = CallTimeouts(2_500, 50_000)
         val MISC_FLASH = CallTimeouts(2_000, 8_000)
         val ASSISTANT_TEST = CallTimeouts(2_000, 13_000)
         val WIFI_ADB = CallTimeouts(900, 20_000)
