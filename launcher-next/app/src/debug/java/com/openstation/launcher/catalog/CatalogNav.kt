@@ -9,11 +9,9 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import com.openstation.launcher.app.StubLayer
-import com.openstation.launcher.app.StubScreen
+import com.openstation.launcher.app.LauncherApp
 import com.openstation.launcher.app.TvPill
 import com.openstation.launcher.app.nav.Layer
-import com.openstation.launcher.app.nav.NavHost
 import com.openstation.launcher.app.nav.Screen
 import com.openstation.launcher.app.nav.ScreenStack
 import com.openstation.launcher.design.PaperSignalTheme
@@ -38,9 +36,9 @@ fun CatalogFocusStates() = CatalogPage {
     }
 }
 
-/** Навигационные записи: экраны навигации на заглушках, чтобы снять кадр на устройстве. */
+/** Навигационные записи: главный — настоящий (T-14), остальные экраны — заглушки; нужны, чтобы снять кадр на устройстве. */
 @Composable
 fun CatalogNavScreen(screen: Screen, withMenu: Boolean = false) {
     val stack = remember { ScreenStack().also { s -> if (screen != Screen.HOME) s.push(screen); if (withMenu) s.pushLayer(Layer.Menu("menu-demo")) } }
-    NavHost(stack, screenContent = { StubScreen(it, stack) }, layerContent = { StubLayer(it, stack) })
+    LauncherApp(stack, home = rememberCatalogHome(HomeScenario.Playing))
 }

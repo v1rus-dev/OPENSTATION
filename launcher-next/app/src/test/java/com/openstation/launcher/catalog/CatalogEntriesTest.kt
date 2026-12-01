@@ -25,4 +25,17 @@ class CatalogEntriesTest {
         val ids = CatalogEntries.all.map { it.id }
         assertTrue(ids.containsAll(listOf("dialog-normal", "dialog-hold-ready", "dialog-hold-progress")))
     }
+
+    /** Записи главного экрана нужны матрице состояний (H-01…H-12) и метрике рекомпозиций (`home-clock-fast`). */
+    @Test fun homeEntriesExist() {
+        val ids = CatalogEntries.all.map { it.id }
+        assertTrue(
+            ids.containsAll(
+                listOf(
+                    "home-playing", "home-idle", "home-offline", "home-no-weather", "home-mic-muted",
+                    "home-no-apps", "home-clock-fast", "home-smart-rows", "home-banner",
+                ),
+            ),
+        )
+    }
 }

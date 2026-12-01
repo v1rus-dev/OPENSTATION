@@ -7,7 +7,7 @@
     {
      "expect": {
       "screen": "screen-home",
-      "focus": "tile.music"
+      "focus": "alice"
      }
     }
    ]
@@ -15,6 +15,18 @@
   {
    "name": "music-and-back",
    "steps": [
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "apps.all"
+     }
+    },
+    {
+     "key": "DPAD_DOWN",
+     "expect": {
+      "focus": "quick.music"
+     }
+    },
     {
      "key": "DPAD_CENTER",
      "expect": {
@@ -26,7 +38,7 @@
      "key": "BACK",
      "expect": {
       "screen": "screen-home",
-      "focus": "tile.music"
+      "focus": "quick.music"
      }
     }
    ]
@@ -35,18 +47,15 @@
    "name": "apps-focus-restore",
    "steps": [
     {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
-     "key": "DPAD_LEFT"
-    },
-    {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
      "key": "DPAD_RIGHT",
      "expect": {
-      "focus": "tile.apps"
+      "focus": "quick.apps"
      }
     },
     {
@@ -60,7 +69,7 @@
      "key": "BACK",
      "expect": {
       "screen": "screen-home",
-      "focus": "tile.apps"
+      "focus": "quick.apps"
      }
     }
    ]
@@ -69,13 +78,10 @@
    "name": "settings-via-dpad",
    "steps": [
     {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
-     "key": "DPAD_LEFT"
-    },
-    {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
      "key": "DPAD_RIGHT"
@@ -83,19 +89,19 @@
     {
      "key": "DPAD_RIGHT",
      "expect": {
-      "focus": "tile.timers"
+      "focus": "quick.timers"
      }
     },
     {
      "key": "DPAD_RIGHT",
      "expect": {
-      "focus": "tile.settings"
+      "focus": "quick.settings"
      }
     },
     {
      "key": "DPAD_RIGHT",
      "expect": {
-      "focus": "tile.settings"
+      "focus": "quick.settings"
      }
     },
     {
@@ -108,7 +114,7 @@
      "key": "DPAD_CENTER",
      "expect": {
       "screen": "screen-home",
-      "focus": "tile.settings"
+      "focus": "quick.settings"
      }
     }
    ]
@@ -117,26 +123,39 @@
    "name": "long-ok-menu-back-order",
    "steps": [
     {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_DOWN"
     },
     {
-     "key": "DPAD_LEFT"
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_RIGHT"
+    },
+    {
+     "key": "DPAD_CENTER",
+     "expect": {
+      "screen": "screen-settings",
+      "focus": "back"
+     }
     },
     {
      "longpress": "DPAD_CENTER",
      "expect": {
-      "screen": "screen-home",
+      "screen": "screen-settings",
       "focus": "layer.initial"
      }
     },
     {
      "key": "BACK",
      "expect": {
-      "screen": "screen-home",
-      "focus": "tile.music"
+      "screen": "screen-settings",
+      "focus": "back"
      }
     }
    ],

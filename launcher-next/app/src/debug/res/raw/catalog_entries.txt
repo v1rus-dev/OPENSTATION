@@ -9,4 +9,13 @@ l1-nav-menu-layer
 dialog-normal
 dialog-hold-ready
 dialog-hold-progress
+home-playing
+home-idle
+home-offline
+home-no-weather
+home-mic-muted
+home-no-apps
+home-clock-fast
+home-smart-rows
+home-banner
 l1-tokens-numerals-off

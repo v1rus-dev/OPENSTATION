@@ -53,8 +53,8 @@ internal fun TvPill(text: String, focusKey: String, modifier: Modifier = Modifie
 }
 
 /**
- * Временные экраны L1: главный (быстрый доступ → экраны) и заглушка «Появится позже» с Back. Настоящие экраны —
- * T-14/T-15; здесь они нужны, чтобы навигация, фокус и слои работали на устройстве.
+ * Временный экран L1: заглушка «Появится позже» с Back. Главный — `HomeScreen` (T-14); настоящие остальные экраны —
+ * T-15 и далее.
  */
 @Composable
 fun StubScreen(screen: Screen, stack: ScreenStack) {
@@ -64,19 +64,9 @@ fun StubScreen(screen: Screen, stack: ScreenStack) {
         verticalArrangement = Arrangement.spacedBy(Tokens.Gap28.fpx),
     ) {
         BasicText(stringResource(screen.titleRes()), style = t.typography.screenTitle.copy(color = t.colors.text))
-        if (screen == Screen.HOME) {
-            Row(horizontalArrangement = Arrangement.spacedBy(Tokens.Gap24.fpx)) {
-                listOf(
-                    "tile.music" to Screen.MUSIC, "tile.apps" to Screen.APPS,
-                    "tile.timers" to Screen.TIMERS, "tile.settings" to Screen.SETTINGS,
-                ).forEach { (key, target) ->
-                    TvPill(stringResource(target.titleRes()), key, Modifier.width(300.fpx), onLongClick = { stack.pushLayer(Layer.Menu(MENU_DEMO)) }) { stack.push(target) }
-                }
-            }
-        } else {
-            BasicText(stringResource(R.string.placeholder_soon), style = t.typography.body.copy(color = t.colors.textSecondary))
-            TvPill(stringResource(R.string.action_back), "back") { stack.back() }
-        }
+        BasicText(stringResource(R.string.placeholder_soon), style = t.typography.body.copy(color = t.colors.textSecondary))
+        // Долгое OK на «Назад» открывает демо-меню: проверка слоёв навигации (AC-109) на экранах-заглушках.
+        TvPill(stringResource(R.string.action_back), "back", onLongClick = { stack.pushLayer(Layer.Menu(MENU_DEMO)) }) { stack.back() }
     }
 }
 

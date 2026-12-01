@@ -9,6 +9,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.requestFocus
 import androidx.compose.ui.test.pressKey
 import com.openstation.launcher.app.Destination
 import com.openstation.launcher.app.LauncherApp
@@ -36,17 +37,18 @@ class NavHostTest {
     private fun key(tag: String, k: Key) = rule.onNodeWithTag(tag).performKeyInput { pressKey(k) }
     private fun focused(key: String) = rule.onNodeWithTag(key).assertIsFocused()
 
-    @Test fun homeHasInitialFocusOnFirstTile() {
+    @Test fun homeHasInitialFocusOnAlice() {
         start(); rule.waitForIdle()
         rule.onNodeWithTag(Screen.HOME.tag).assertIsDisplayed()
-        focused("tile.music")
+        focused("alice")
     }
 
-    @Test fun dpadMovesAcrossTilesAndOkOpensScreen() {
+    @Test fun dpadMovesDownToAppsRowAndOkOpensScreen() {
         start(); rule.waitForIdle()
-        // Плитки — это TvPill; тег на фокусируемом узле нет, поэтому ходим клавишами от текущего фокуса.
-        rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { pressKey(Key.DirectionRight) }
+        // Нет приложений: под «Алисой» плитка «Все приложения» — OK открывает экран приложений.
+        rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { pressKey(Key.DirectionDown) }
         rule.waitForIdle()
+        focused("apps.all")
         rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
         assertEquals(Screen.APPS, stack.state.value.top.screen)
@@ -55,14 +57,15 @@ class NavHostTest {
 
     @Test fun focusReturnsToTileAfterBack() {
         start(); rule.waitForIdle()
-        rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { pressKey(Key.DirectionRight); pressKey(Key.DirectionRight) }
+        rule.onNodeWithTag("quick.timers").requestFocus()
         rule.waitForIdle()
         rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { pressKey(Key.DirectionCenter) }
         rule.waitForIdle()
         assertEquals(Screen.TIMERS, stack.state.value.top.screen)
         back(); rule.waitForIdle()
         assertEquals(listOf(Screen.HOME), stack.state.value.entries.map { it.screen })
-        assertEquals("tile.timers", stack.state.value.top.focusKey)
+        assertEquals("quick.timers", stack.state.value.top.focusKey)
+        focused("quick.timers")
     }
 
     @Test fun backOnHomeDoesNothing() {
@@ -81,20 +84,20 @@ class NavHostTest {
     }
 
     @Test fun longOkOpensMenuAndBackClosesLayerFirst() {
-        start(); rule.waitForIdle()
+        start(); stack.push(Screen.SETTINGS); rule.waitForIdle()
         rule.mainClock.autoAdvance = false
-        rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { keyDown(Key.DirectionCenter) }
+        rule.onNodeWithTag(Screen.SETTINGS.tag).performKeyInput { keyDown(Key.DirectionCenter) }
         rule.mainClock.advanceTimeBy(600)
-        rule.onNodeWithTag(Screen.HOME.tag).performKeyInput { keyUp(Key.DirectionCenter) }
+        rule.onNodeWithTag(Screen.SETTINGS.tag).performKeyInput { keyUp(Key.DirectionCenter) }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         rule.onNodeWithTag("layer-menu-demo").assertIsDisplayed()
         focused("layer.initial")
         stack.push(Screen.APPS) // под слоем игнорируется
-        assertEquals(1, stack.state.value.entries.size)
+        assertEquals(2, stack.state.value.entries.size)
         back(); rule.waitForIdle()
         rule.onNodeWithTag("layer-menu-demo").assertDoesNotExist()
-        rule.onNodeWithTag(Screen.HOME.tag).assertIsDisplayed()
+        rule.onNodeWithTag(Screen.SETTINGS.tag).assertIsDisplayed()
     }
 
     @Test fun layerTrapsFocus() {
@@ -109,7 +112,7 @@ class NavHostTest {
         start(); stack.push(Screen.APPS); rule.waitForIdle()
         stack.home(); rule.waitForIdle()
         rule.onNodeWithTag(Screen.HOME.tag).assertIsDisplayed()
-        focused("tile.music")
+        focused("alice")
     }
 
     @Test fun aliasOpensScreenOverHome() {

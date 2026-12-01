@@ -1,11 +1,13 @@
 package com.openstation.launcher.app.nav
 
+import com.openstation.launcher.app.home.HomeKeys
+
 /**
  * Экраны лаунчера. [tag] — `testTag` корня экрана (его проверяет `walk.py` по `uiautomator dump`),
  * [initialFocusKey] — ключ элемента с начальным фокусом (AC-109: у каждого экрана он задан).
  */
 enum class Screen(val tag: String, val initialFocusKey: String) {
-    HOME("screen-home", "tile.music"),
+    HOME("screen-home", HomeKeys.ALICE),
     APPS("screen-apps", "back"),
     MUSIC("screen-music", "back"),
     TIMERS("screen-timers", "back"),

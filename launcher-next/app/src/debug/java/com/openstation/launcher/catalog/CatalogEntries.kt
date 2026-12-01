@@ -24,6 +24,15 @@ object CatalogEntries {
         add(CatalogEntry("dialog-normal") { PaperSignalTheme { CatalogDialog(catalogUninstall(), DIALOG_CANCEL) } })
         add(CatalogEntry("dialog-hold-ready") { PaperSignalTheme { CatalogDialog(catalogMiscFlash(), DIALOG_CANCEL) } })
         add(CatalogEntry("dialog-hold-progress") { PaperSignalTheme { CatalogDialog(catalogMiscFlash(), DIALOG_CONFIRM, holdProgress = 0.62f) } })
+        add(CatalogEntry("home-playing") { CatalogHome(HomeScenario.Playing) })
+        add(CatalogEntry("home-idle") { CatalogHome(HomeScenario.Idle) })
+        add(CatalogEntry("home-offline") { CatalogHome(HomeScenario.Offline) })
+        add(CatalogEntry("home-no-weather") { CatalogHome(HomeScenario.NoWeather) })
+        add(CatalogEntry("home-mic-muted") { CatalogHome(HomeScenario.MicMuted) })
+        add(CatalogEntry("home-no-apps") { CatalogHome(HomeScenario.NoApps) })
+        add(CatalogEntry("home-clock-fast") { CatalogHome(HomeScenario.ClockFast) })
+        add(CatalogEntry("home-smart-rows") { CatalogHome(HomeScenario.SmartRows) })
+        add(CatalogEntry("home-banner") { CatalogHome(HomeScenario.Banner) })
         add(CatalogEntry("l1-tokens-numerals-off") { PaperSignalTheme(signalNumerals = false) { CatalogNumerals() } })
     }
 

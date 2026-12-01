@@ -16,11 +16,15 @@ class CountingDaemon : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
     private val hits = AtomicInteger()
     val requests: Int get() = hits.get()
+
+    /** «МЕТОД путь» каждого обращения по порядку (query и тела не сохраняются). */
+    val calls = java.util.concurrent.CopyOnWriteArrayList<String>()
     val client: DaemonClient
 
     init {
         server.createContext("/") { ex ->
             hits.incrementAndGet()
+            calls.add(ex.requestMethod + " " + ex.requestURI.path)
             ex.requestBody.readBytes()
             val body = "{}".toByteArray()
             ex.responseHeaders.add("Content-Type", "application/json")
